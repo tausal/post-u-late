@@ -1,0 +1,48 @@
+//! A thin C-style surface over the simulation, so the page needs no glue code.
+// no_std only for the browser build; native builds (workspace checks, rust-analyzer) use std.
+#![cfg_attr(target_arch = "wasm32", no_std)]
+use core::ptr::addr_of_mut;
+use sim::{Launch, Sim, MAX_EVENTS, MAX_OBJ, MAX_PIECES, ONE};
+#[cfg(target_arch = "wasm32")]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! { core::arch::wasm32::unreachable() }
+
+/// Two worlds: 0 is the real run, 1 is the preview.
+static mut S: [Sim; 2] = [Sim::new(), Sim::new()];
+static mut OBJ: [i32; MAX_OBJ * 6] = [0; MAX_OBJ * 6];
+static mut PIECE: [i32; MAX_PIECES * 8] = [0; MAX_PIECES * 8];
+static mut EV: [i32; MAX_EVENTS * 5] = [0; MAX_EVENTS * 5];
+fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as usize] } }
+
+#[no_mangle] pub extern "C" fn load(w: u32, level: u32, exists: u32, known: u32) { s(w).load(level as usize, exists, known) }
+#[no_mangle] pub extern "C" fn add(w: u32, kind: u32, x: i32, heading: i32, speed: i32, release: u32) {
+    s(w).add(Launch { kind: kind as usize, x: x as i64, heading: heading as i64, speed: speed as i64, release })
+}
+#[no_mangle] pub extern "C" fn step(w: u32) -> u32 { let m = s(w); m.step(); m.done as u32 | (m.won as u32) << 1 }
+#[no_mangle] pub extern "C" fn known(w: u32) -> u32 { s(w).known }
+#[no_mangle] pub extern "C" fn tick(w: u32) -> u32 { s(w).tick }
+#[no_mangle] pub extern "C" fn objects(w: u32) -> *const i32 {
+    let m = s(w);
+    let b = unsafe { &mut *addr_of_mut!(OBJ) };
+    for (o, r) in m.objs.iter().zip(b.chunks_mut(6)) {
+        r.copy_from_slice(&[(o.x * 10 / ONE) as i32, (o.y * 10 / ONE) as i32, (o.vx * 100 / ONE) as i32, (o.vy * 100 / ONE) as i32, o.energy as i32, o.state as i32]);
+    }
+    b.as_ptr()
+}
+/// Only pieces the player knows are written; the rest stay zero.
+#[no_mangle] pub extern "C" fn pieces(w: u32) -> *const i32 {
+    let m = s(w);
+    let b = unsafe { &mut *addr_of_mut!(PIECE) };
+    for (i, (p, r)) in m.pieces.iter().zip(b.chunks_mut(8)).enumerate() {
+        r.fill(0);
+        if m.known >> i & 1 == 1 { r.copy_from_slice(&[p.kind as i32, p.x as i32, p.y as i32, p.w as i32, p.h as i32, p.a as i32, p.b as i32, p.up as i32]); }
+    }
+    b.as_ptr()
+}
+#[no_mangle] pub extern "C" fn event_count(w: u32) -> u32 { s(w).n_ev as u32 }
+#[no_mangle] pub extern "C" fn events(w: u32) -> *const i32 {
+    let m = s(w);
+    let b = unsafe { &mut *addr_of_mut!(EV) };
+    for (e, r) in m.events[..m.n_ev].iter().zip(b.chunks_mut(5)) { r.copy_from_slice(&[e.tick as i32, e.ev as i32, e.obj, e.piece, e.n]); }
+    b.as_ptr()
+}
