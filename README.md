@@ -1,8 +1,16 @@
 # Blind launch
 
-Prototype of a two-player game played on a public blueprint, an apartment floor plan. Both players see the whole plan. The defender builds defences, the attacker launches objects at the heat core, and reaching the core ends the game. Nothing about the building is hidden. Only the other player's decisions are, so the game is about anticipating them.
+Prototype of a two-player game set in an apartment. Both players see the outer walls. The defender builds what is inside, and the attacker, a police captain, sends in drones to reach the heat core. Reaching the core ends the game. The attacker never sees the interior directly: drone sensors map whatever is in range and in line of sight, and the blueprint is reconstructed from that. Hidden information is only ever the other player's decisions.
 
-What exists today: one player, one apartment, attacker side only. The five object types move by physical properties alone (weight, bounce, glide), so the forecast on the page is exact.
+A match runs in five steps:
+
+1. Defence: the defender commits the interior and its traps. (For now this is the fixed apartment.)
+2. Recon: the attacker gets three recon drones and sends them in one at a time. Each has a 12-second battery and a camera that sees a 90-degree cone in the direction it moves; hovering at a waypoint pans the camera all the way round.
+3. Revision: whatever each drone sees is added to the shared blueprint, and the attacker plans the next route from it.
+4. Commitment: when the drones are used up or the attacker ends recon, they commit one attack plan with the strike team (breacher, runner, anchor, decoy).
+5. Resolution: the attack plays out with no further intervention. The debrief then shows the whole interior and outlines in red everything recon never saw.
+
+Drones walk routes the player draws, point by point, with waits and a rule for when they are blocked; they never find their own way. Physics applies on contact. The forecast only uses what has been mapped, so poor recon has consequences.
 
 - `sim/`: the simulation. Rust, `no_std`, whole numbers only. `KINDS` in `lib.rs` holds the object properties, `levels.rs` holds the blueprints.
 - `wasm/`: a thin layer that exposes the simulation to a browser.

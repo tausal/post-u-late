@@ -1,8 +1,9 @@
 //! Blind launch: the simulation.
 //!
-//! Everything here is public: both players see the whole blueprint, and objects
-//! move by their physical properties alone (weight, bounce, glide). Once both
-//! players have chosen, the outcome is fixed. The only unknown is the other player.
+//! The outer shell of the building is public; what the defender put inside is
+//! not, and the attacker's drones map it by seeing it. Drones move by their
+//! physical properties and the routes their player drew, nothing else. Once both
+//! players have chosen, the outcome is fixed.
 //!
 //! Rules that keep a launch exactly repeatable: integers only, a fixed tick,
 //! objects always processed in index order, no randomness, no clock.
@@ -25,6 +26,11 @@ pub const RADIUS: i64 = 14;
 pub const MAX_WP: usize = 12;
 /// Ticks without getting closer to the next waypoint before a walker counts as blocked.
 const STUCK: u32 = 45;
+/// Half-angle of every drone's camera: it sees 45 degrees either side of where it points.
+/// As a cosine scaled by ONE (cos 45 degrees = 0.7071).
+const CONE_COS: i64 = 2896;
+/// How far a hovering drone pans each tick, in half degrees (3 degrees: a full turn in 2 seconds).
+const SPIN: i64 = 6;
 
 /// The physical properties. An object type is nothing more than this data.
 #[derive(Clone, Copy)]
@@ -39,19 +45,23 @@ pub struct Props {
     pub energy: i64,
     /// Walking speed along a route, in tenths of a unit per tick.
     pub walk: i64,
+    /// Sensor range: anything within it, inside the camera cone and in line of sight gets mapped.
+    pub sense: i64,
+    /// Ticks of battery once active; 0 means it lasts the whole run.
+    pub battery: u32,
     pub cost: i64,
 }
 pub const KINDS: [Props; 5] = [
-    // ram: heavy, hardly bounces
-    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, cost: 30 },
-    // ball: light and lively
-    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, cost: 10 },
-    // dart: glides a long way
-    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, cost: 20 },
-    // block: heavy enough for most plates, stops quickly
-    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, cost: 15 },
-    // flare: burns hot, so sentries go for it first
-    Props { weight: 2, bounce: 60, glide: 500, energy: 5000, walk: 30, cost: 20 },
+    // breacher: heavy, hardly bounces, short sensors
+    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, sense: 90, battery: 0, cost: 30 },
+    // recon drone: light, long-range camera, limited battery (12 seconds)
+    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, sense: 320, battery: 720, cost: 10 },
+    // runner: the fastest walker, glides a long way
+    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, sense: 150, battery: 0, cost: 20 },
+    // anchor: heavy enough for most plates, stops quickly
+    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, sense: 90, battery: 0, cost: 15 },
+    // decoy: runs hot, so sentries go for it first
+    Props { weight: 2, bounce: 60, glide: 500, energy: 5000, walk: 30, sense: 120, battery: 0, cost: 20 },
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -68,7 +78,7 @@ pub const NO_PIECE: Piece = Piece { kind: PieceKind::None, x: 0, y: 0, w: 0, h: 
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-pub enum State { Waiting = 0, Active = 1, Fell = 2, Drained = 3, Left = 4, Core = 5 }
+pub enum State { Waiting = 0, Active = 1, Fell = 2, Drained = 3, Left = 4, Core = 5, Flat = 6 }
 
 /// One point of a player-drawn route; `wait` is ticks to hold there before moving on.
 #[derive(Clone, Copy)]
@@ -90,14 +100,16 @@ pub struct Obj {
     pub walking: bool, pub rule: Blocked,
     pub route: [Waypoint; MAX_WP], pub n_wp: usize, pub wp: usize,
     hold: u32, best: i64, stuck: u32,
+    /// Where the camera points, as a unit vector scaled by ONE. Battery left, in ticks.
+    pub lx: i64, pub ly: i64, pub battery: u32,
 }
 const IDLE: Obj = Obj { p: KINDS[0], kind: 0, x: 0, y: 0, vx: 0, vy: 0, energy: 0, release: 0, state: State::Waiting, slow: 0, last_hit: -1, last_hit_tick: 0, locked: false,
-    walking: false, rule: Blocked::Stop, route: [NO_WP; MAX_WP], n_wp: 0, wp: 0, hold: 0, best: i64::MAX, stuck: 0 };
+    walking: false, rule: Blocked::Stop, route: [NO_WP; MAX_WP], n_wp: 0, wp: 0, hold: 0, best: i64::MAX, stuck: 0, lx: 0, ly: -ONE, battery: 0 };
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-/// `Blocked`: `n` is the rule applied (0 stop, 1 skip ahead). `Arrived`: finished its route.
-pub enum Ev { Hit = 2, Break = 3, Collapse = 4, Fell = 5, Plate = 6, Lock = 7, Drained = 8, Left = 10, Core = 11, Blocked = 12, Arrived = 13 }
+/// `Spotted`: a drone mapped `piece`. `Blocked`: `n` is the rule applied (0 stop, 1 skip ahead). `Arrived`: finished its route. `Flat`: its battery ran out.
+pub enum Ev { Spotted = 1, Hit = 2, Break = 3, Collapse = 4, Fell = 5, Plate = 6, Lock = 7, Drained = 8, Left = 10, Core = 11, Blocked = 12, Arrived = 13, Flat = 14 }
 /// What happened, to whom, and why: `piece` is the cause, `n` the number behind it.
 #[derive(Clone, Copy)]
 pub struct Event { pub tick: u32, pub ev: Ev, pub obj: i32, pub piece: i32, pub n: i32 }
@@ -110,26 +122,68 @@ pub struct Sim {
     pub tick: u32, pub done: bool, pub won: bool,
     pub objs: [Obj; MAX_OBJ], pub n: usize,
     pub pieces: [Piece; MAX_PIECES],
+    /// Bit per piece the attacker has mapped. The public shell starts mapped.
+    pub known: u32,
     pub events: [Event; MAX_EVENTS], pub n_ev: usize,
 }
 
 impl Sim {
     pub const fn new() -> Sim {
-        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0,
+        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0, known: 0,
             objs: [IDLE; MAX_OBJ],
             pieces: [NO_PIECE; MAX_PIECES],
             events: [Event { tick: 0, ev: Ev::Hit, obj: 0, piece: 0, n: 0 }; MAX_EVENTS] }
     }
-    pub fn load(&mut self, level: usize) {
+    /// `exists` limits the world to some pieces. A forecast passes only what the
+    /// attacker has mapped, so it can't give away the rest.
+    pub fn load(&mut self, level: usize, exists: u32) {
         *self = Sim::new();
-        for (i, p) in levels::LEVELS[level % levels::LEVELS.len()].iter().enumerate() { self.pieces[i] = *p; }
+        let lv = level % levels::LEVELS.len();
+        for (i, p) in levels::LEVELS[lv].iter().enumerate() { if exists >> i & 1 == 1 { self.pieces[i] = *p; } }
+        self.known = levels::PUBLIC[lv];
+    }
+    fn reveal(&mut self, i: usize, k: usize) {
+        if self.known >> k & 1 == 0 { self.known |= 1 << k; self.log(Ev::Spotted, i, k as i64, 0); }
+    }
+    /// A drone maps whatever its camera sees: in range, inside the cone, in line of sight.
+    /// Long pieces are checked at points along their length, so seeing part of a wall is enough.
+    /// Only unmapped pieces are checked, so this gets cheap once the map fills in.
+    fn scan(&mut self, i: usize) {
+        let o = self.objs[i];
+        let r = o.p.sense * ONE;
+        for k in 0..MAX_PIECES {
+            let p = self.pieces[k];
+            if self.known >> k & 1 == 1 || p.kind == PieceKind::None { continue; }
+            let (nx, ny) = nearest(&p, o.x, o.y);
+            let (dx, dy) = (nx - o.x, ny - o.y);
+            if dx.abs() > r || dy.abs() > r || dx * dx + dy * dy > r * r { continue; }
+            let mut seen = self.sees(&o, nx, ny, k);
+            let mut s = 0;
+            while !seen && s <= 8 && (p.w > 0 || p.h > 0) {
+                let (x, y) = if p.w >= p.h { ((p.x * 8 + p.w * s) * ONE / 8, (p.y * 2 + p.h) * ONE / 2) }
+                             else { ((p.x * 2 + p.w) * ONE / 2, (p.y * 8 + p.h * s) * ONE / 8) };
+                seen = self.sees(&o, x, y, k);
+                s += 1;
+            }
+            if seen { self.reveal(i, k); }
+        }
+    }
+    fn sees(&self, o: &Obj, x: i64, y: i64, skip: usize) -> bool {
+        let (dx, dy) = (x - o.x, y - o.y);
+        let r = o.p.sense * ONE;
+        let d2 = dx * dx + dy * dy;
+        if d2 > r * r { return false; }
+        let d = isqrt(d2);
+        // Outside the cone? Anything it is touching still counts.
+        if d > 2 * RADIUS * ONE && (dx * o.lx + dy * o.ly) / ONE < d * CONE_COS / ONE { return false; }
+        self.sight(o.x, o.y, x, y, skip)
     }
     pub fn add(&mut self, l: Launch) {
         if self.n == MAX_OBJ { return; }
         let p = KINDS[l.kind % KINDS.len()];
         let s = l.speed.clamp(1, 50) * ONE / 10;
         self.objs[self.n] = Obj { p, kind: l.kind, x: l.x.clamp(RADIUS, W - RADIUS) * ONE, y: (H - RADIUS) * ONE,
-            vx: s * sin(l.heading) / ONE, vy: -s * cos(l.heading) / ONE, energy: p.energy, release: l.release, ..IDLE };
+            vx: s * sin(l.heading) / ONE, vy: -s * cos(l.heading) / ONE, energy: p.energy, release: l.release, battery: p.battery, ..IDLE };
         self.n += 1;
     }
     /// A walker starts on the street at `x` and follows the waypoints added after it.
@@ -137,7 +191,7 @@ impl Sim {
         if self.n == MAX_OBJ { return; }
         let p = KINDS[kind % KINDS.len()];
         self.objs[self.n] = Obj { p, kind, x: x.clamp(RADIUS, W - RADIUS) * ONE, y: (H - RADIUS) * ONE,
-            energy: p.energy, release, walking: true, rule, ..IDLE };
+            energy: p.energy, release, walking: true, rule, battery: p.battery, ..IDLE };
         self.n += 1;
     }
     /// Appends a waypoint to the most recently added walker.
@@ -164,8 +218,13 @@ impl Sim {
                 if self.tick >= self.objs[i].release { self.objs[i].state = State::Active; }
             }
             if self.objs[i].state != State::Active { continue; }
+            if self.objs[i].p.battery > 0 {
+                if self.objs[i].battery == 0 { self.lose(i, State::Flat, Ev::Flat, usize::MAX, 0); continue; }
+                self.objs[i].battery -= 1;
+            }
             if self.objs[i].walking { self.walk(i); }
             self.act(i);
+            if self.tick.is_multiple_of(3) && self.objs[i].state == State::Active { self.scan(i); }
             let o = self.objs[i];
             // A walker holding at a waypoint is still busy, even though it isn't moving.
             if o.state == State::Active && (o.slow < 100 || (o.walking && o.wp < o.n_wp)) { moving = true; }
@@ -189,9 +248,12 @@ impl Sim {
             // Arrived: land on the point, hold for its wait, then take the next one.
             o.vx = dx; o.vy = dy;
             o.hold += 1;
+            // Hovering at a point, the camera pans round.
+            if o.hold > 1 { spin(&mut o); }
             if o.hold > t.wait { o.wp += 1; o.hold = 0; o.best = i64::MAX; o.stuck = 0; if o.wp == o.n_wp { ev = Some((Ev::Arrived, 0)); } }
         } else {
             o.vx = dx * step / d; o.vy = dy * step / d;
+            o.lx = dx * ONE / d; o.ly = dy * ONE / d;
             if d < o.best - ONE / 2 { o.best = d; o.stuck = 0; } else { o.stuck += 1; }
             if o.stuck > STUCK {
                 ev = Some((Ev::Blocked, o.rule as i64));
@@ -208,7 +270,11 @@ impl Sim {
     fn act(&mut self, i: usize) {
         let mut o = self.objs[i];
         let w = o.p.weight;
-        if !o.walking { o.vx -= o.vx / o.p.glide; o.vy -= o.vy / o.p.glide; }
+        if !o.walking {
+            o.vx -= o.vx / o.p.glide; o.vy -= o.vy / o.p.glide;
+            let sp = isqrt(o.vx * o.vx + o.vy * o.vy);
+            if sp > 0 { o.lx = o.vx * ONE / sp; o.ly = o.vy * ONE / sp; }
+        }
         let sp = isqrt(o.vx * o.vx + o.vy * o.vy);
         if sp > 5 * ONE { o.vx = o.vx * 5 * ONE / sp; o.vy = o.vy * 5 * ONE / sp; }
         o.slow = if sp < ONE / 5 { o.slow + 1 } else { 0 };
@@ -222,6 +288,7 @@ impl Sim {
                 PieceKind::Wall if p.up => self.collide(i, k),
                 PieceKind::Floor => {
                     if !inside(&p, o.x, o.y) { continue; }
+                    self.reveal(i, k);
                     if !p.up { self.lose(i, State::Fell, Ev::Fell, k, 0); return; }
                     if w > p.a {
                         self.pieces[k].up = false;
@@ -233,7 +300,8 @@ impl Sim {
                 PieceKind::Core => {
                     let (dx, dy) = (p.x * ONE - o.x, p.y * ONE - o.y);
                     if dx * dx + dy * dy < (45 * ONE) * (45 * ONE) {
-                            self.won = true;
+                        self.reveal(i, k);
+                        self.won = true;
                         self.lose(i, State::Core, Ev::Core, k, 0);
                         return;
                     }
@@ -262,6 +330,7 @@ impl Sim {
             o.x = nx + dx * RADIUS * ONE / d; o.y = ny + dy * RADIUS * ONE / d;
         }
         let into = -(o.vx * dx / d + o.vy * dy / d); // speed into the wall
+        self.reveal(i, k);
         if into > 0 {
             let impact = o.p.weight * into / ONE;
             if p.a > 0 && impact >= p.a {
@@ -293,6 +362,7 @@ impl Sim {
                         self.pieces[k].up = false;
                         let g = p.b as usize;
                         self.pieces[g].up = !self.pieces[g].up;
+                        self.reveal(last, k);
                         self.log(Ev::Plate, last, k as i64, sum);
                     }
                 }
@@ -304,6 +374,7 @@ impl Sim {
                         if o.state == State::Active && o.energy > hot && dx * dx + dy * dy < p.a * p.a * ONE * ONE && self.clear(p.x * ONE, p.y * ONE, o.x, o.y) { hot = o.energy; t = i; }
                     }
                     if t != usize::MAX {
+                        self.reveal(t, k);
                         if !self.objs[t].locked { self.objs[t].locked = true; self.log(Ev::Lock, t, k as i64, hot); }
                         self.objs[t].energy -= p.b;
                         if self.objs[t].energy <= 0 { self.objs[t].energy = 0; self.lose(t, State::Drained, Ev::Drained, k, 0); }
@@ -314,8 +385,11 @@ impl Sim {
         }
     }
     /// Is there a line of sight?
-    pub fn clear(&self, x0: i64, y0: i64, x1: i64, y1: i64) -> bool {
-        for p in self.pieces.iter().filter(|p| p.kind == PieceKind::Wall && p.up) {
+    pub fn clear(&self, x0: i64, y0: i64, x1: i64, y1: i64) -> bool { self.sight(x0, y0, x1, y1, usize::MAX) }
+    /// Line of sight, ignoring piece `skip` (the wall being looked at can't hide itself).
+    fn sight(&self, x0: i64, y0: i64, x1: i64, y1: i64, skip: usize) -> bool {
+        for (k, p) in self.pieces.iter().enumerate() {
+            if k == skip || p.kind != PieceKind::Wall || !p.up { continue; }
             for s in 1..32 {
                 if inside(p, x0 + (x1 - x0) * s / 32, y0 + (y1 - y0) * s / 32) { return false; }
             }
@@ -324,5 +398,12 @@ impl Sim {
     }
 }
 
+/// Turn the camera by SPIN, keeping it a unit vector.
+fn spin(o: &mut Obj) {
+    let (c, s) = (cos(SPIN), sin(SPIN));
+    let (x, y) = ((o.lx * c - o.ly * s) / ONE, (o.lx * s + o.ly * c) / ONE);
+    let m = isqrt(x * x + y * y).max(1);
+    o.lx = x * ONE / m; o.ly = y * ONE / m;
+}
 fn nearest(p: &Piece, x: i64, y: i64) -> (i64, i64) { (x.clamp(p.x * ONE, (p.x + p.w) * ONE), y.clamp(p.y * ONE, (p.y + p.h) * ONE)) }
 fn inside(p: &Piece, x: i64, y: i64) -> bool { x >= p.x * ONE && x <= (p.x + p.w) * ONE && y >= p.y * ONE && y <= (p.y + p.h) * ONE }

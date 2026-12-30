@@ -1,4 +1,5 @@
-//! Blueprints. Pure data, public to both players: a defender-built layout will have the same form.
+//! Blueprints. Pure data: a defender-built layout will have the same form.
+//! Only the outer shell is public; the attacker maps the rest with drones.
 use crate::{Piece, PieceKind::*};
 const fn wall(x: i64, y: i64, w: i64, h: i64, strength: i64) -> Piece { Piece { kind: Wall, x, y, w, h, a: strength, b: 0, up: true } }
 const fn open_gate(x: i64, y: i64, w: i64, h: i64) -> Piece { Piece { kind: Wall, x, y, w, h, a: 0, b: 0, up: false } }
@@ -46,4 +47,6 @@ pub const APARTMENT: [Piece; 24] = [
 ];
 
 pub const LEVELS: [&[Piece]; 1] = [&APARTMENT];
+/// Bit per piece that both players see from the start: pieces 1 to 10, the outer walls, windows and front door.
+pub const PUBLIC: [u32; 1] = [0b111_1111_1110];
 pub const NAMES: [&str; 1] = ["The apartment"];
