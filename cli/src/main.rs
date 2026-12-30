@@ -6,7 +6,7 @@ fn main() {
     let mut rnd = |m: u64| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; r % m };
     let mut hash = 0u64;
     for lv in 0..levels::LEVELS.len() {
-        let names = ["ram", "scout", "seeker", "follower", "lure"];
+        let names = ["ram", "ball", "dart", "block", "flare"];
         println!("{}", levels::NAMES[lv]);
         for k in 0..5 { // each type alone
             let mut w = 0;
@@ -29,7 +29,7 @@ fn rl(rnd: &mut impl FnMut(u64) -> u64, kind: usize) -> Launch {
     Launch { kind, x: 20 + rnd(960) as i64, heading: rnd(241) as i64 - 120, speed: 5 + rnd(46) as i64, release: rnd(100) as u32 * 6 }
 }
 fn run(lv: usize, v: &[Launch], hash: &mut u64) -> (bool, usize) {
-    let mut s = Sim::new(); s.load(lv, u32::MAX, 0);
+    let mut s = Sim::new(); s.load(lv);
     for l in v { s.add(*l); }
     while !s.done { s.step(); }
     for o in &s.objs[..s.n] { *hash = (*hash ^ o.x as u64 ^ (o.y as u64) << 20).wrapping_mul(0x100000001b3); }
