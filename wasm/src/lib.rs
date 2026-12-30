@@ -2,7 +2,7 @@
 // no_std only for the browser build; native builds (workspace checks, rust-analyzer) use std.
 #![cfg_attr(target_arch = "wasm32", no_std)]
 use core::ptr::addr_of_mut;
-use sim::{Blocked, Launch, Sim, MAX_EVENTS, MAX_OBJ, MAX_PIECES, ONE};
+use sim::{Blocked, Launch, Piece, PieceKind, Sim, MAX_EVENTS, MAX_OBJ, MAX_PIECES, ONE};
 #[cfg(target_arch = "wasm32")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! { core::arch::wasm32::unreachable() }
@@ -17,6 +17,15 @@ fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as u
 
 /// `exists`: bit per piece to include. A forecast passes only what has been mapped.
 #[no_mangle] pub extern "C" fn load(w: u32, level: u32, exists: u32) { s(w).load(level as usize, exists) }
+/// Which stretches of piece `k` have been seen (bit per stretch; see `SEGS`).
+#[no_mangle] pub extern "C" fn seen(w: u32, k: u32) -> u32 { s(w).seen.get(k as usize).copied().unwrap_or(0) }
+/// Start an empty forecast world (mapping off), then add only what has been mapped with `put`.
+#[no_mangle] pub extern "C" fn blank(w: u32) { s(w).blank() }
+/// Place one piece. `kind` as `PieceKind`; `b` < 0 for a plate whose door isn't mapped.
+#[no_mangle] pub extern "C" fn put(w: u32, k: u32, kind: u32, x: i32, y: i32, pw: i32, ph: i32, a: i32, b: i32, up: u32) {
+    let kind = match kind { 1 => PieceKind::Wall, 2 => PieceKind::Floor, 3 => PieceKind::Plate, 5 => PieceKind::Sentry, 6 => PieceKind::Core, _ => return };
+    s(w).put(k as usize, Piece { kind, x: x as i64, y: y as i64, w: pw as i64, h: ph as i64, a: a as i64, b: b as i64, up: up != 0 })
+}
 /// Bit per piece the attacker has mapped so far.
 #[no_mangle] pub extern "C" fn known(w: u32) -> u32 { s(w).known }
 #[no_mangle] pub extern "C" fn add(w: u32, kind: u32, x: i32, heading: i32, speed: i32, release: u32) {
