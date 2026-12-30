@@ -6,7 +6,7 @@ fn main() {
     let mut rnd = |m: u64| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; r % m };
     for i in 0..1000 {
         let lv = i % levels::LEVELS.len();
-        let mut s = Sim::new(); s.load(lv);
+        let mut s = Sim::new(); s.load(lv, u32::MAX);
         print!("{lv}");
         for _ in 0..4 {
             let (kind, x, release) = (rnd(5) as usize, 20 + rnd(960) as i64, rnd(100) as u32 * 6);
@@ -24,7 +24,7 @@ fn main() {
             }
         }
         while !s.done { s.step(); }
-        print!("|{},{}", s.tick, s.n_ev);
+        print!("|{},{},{}", s.tick, s.known, s.n_ev);
         for o in &s.objs[..s.n] { print!(",{},{},{}", o.x * 10 / ONE, o.y * 10 / ONE, o.energy); }
         println!();
     }

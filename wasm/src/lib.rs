@@ -9,12 +9,16 @@ fn panic(_: &core::panic::PanicInfo) -> ! { core::arch::wasm32::unreachable() }
 
 /// Two worlds: 0 is the real run, 1 is the preview.
 static mut S: [Sim; 2] = [Sim::new(), Sim::new()];
-static mut OBJ: [i32; MAX_OBJ * 6] = [0; MAX_OBJ * 6];
+/// Per object: x, y (tenths), vx, vy (hundredths), energy, state, camera x, camera y (thousandths), battery.
+static mut OBJ: [i32; MAX_OBJ * 9] = [0; MAX_OBJ * 9];
 static mut PIECE: [i32; MAX_PIECES * 8] = [0; MAX_PIECES * 8];
 static mut EV: [i32; MAX_EVENTS * 5] = [0; MAX_EVENTS * 5];
 fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as usize] } }
 
-#[no_mangle] pub extern "C" fn load(w: u32, level: u32) { s(w).load(level as usize) }
+/// `exists`: bit per piece to include. A forecast passes only what has been mapped.
+#[no_mangle] pub extern "C" fn load(w: u32, level: u32, exists: u32) { s(w).load(level as usize, exists) }
+/// Bit per piece the attacker has mapped so far.
+#[no_mangle] pub extern "C" fn known(w: u32) -> u32 { s(w).known }
 #[no_mangle] pub extern "C" fn add(w: u32, kind: u32, x: i32, heading: i32, speed: i32, release: u32) {
     s(w).add(Launch { kind: kind as usize, x: x as i64, heading: heading as i64, speed: speed as i64, release })
 }
@@ -28,12 +32,12 @@ fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as u
 #[no_mangle] pub extern "C" fn objects(w: u32) -> *const i32 {
     let m = s(w);
     let b = unsafe { &mut *addr_of_mut!(OBJ) };
-    for (o, r) in m.objs.iter().zip(b.chunks_mut(6)) {
-        r.copy_from_slice(&[(o.x * 10 / ONE) as i32, (o.y * 10 / ONE) as i32, (o.vx * 100 / ONE) as i32, (o.vy * 100 / ONE) as i32, o.energy as i32, o.state as i32]);
+    for (o, r) in m.objs.iter().zip(b.chunks_mut(9)) {
+        r.copy_from_slice(&[(o.x * 10 / ONE) as i32, (o.y * 10 / ONE) as i32, (o.vx * 100 / ONE) as i32, (o.vy * 100 / ONE) as i32, o.energy as i32, o.state as i32, (o.lx * 1000 / ONE) as i32, (o.ly * 1000 / ONE) as i32, o.battery as i32]);
     }
     b.as_ptr()
 }
-/// Every piece is public.
+/// Every piece in this world. The page draws only the ones that have been mapped.
 #[no_mangle] pub extern "C" fn pieces(w: u32) -> *const i32 {
     let m = s(w);
     let b = unsafe { &mut *addr_of_mut!(PIECE) };
