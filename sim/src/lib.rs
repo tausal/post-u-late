@@ -472,8 +472,10 @@ impl Sim {
                 if d == 0 { dx = ONE; dy = 0; d = ONE; }
                 let push = (r - d) / 2 + 1;
                 let (px, py) = (dx * push / d, dy * push / d);
-                self.objs[i].x -= px; self.objs[i].y -= py;
-                self.objs[j].x += px; self.objs[j].y += py;
+                // Pushing never moves a drone out of the field: only its own movement can do that.
+                let fit = |v: i64, hi: i64| v.clamp(RADIUS * ONE, (hi - RADIUS) * ONE);
+                self.objs[i].x = fit(a.x - px, W); self.objs[i].y = fit(a.y - py, H);
+                self.objs[j].x = fit(b.x + px, W); self.objs[j].y = fit(b.y + py, H);
             }
         }
     }

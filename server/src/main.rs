@@ -337,7 +337,8 @@ fn recon_run(m: &mut Match, d: Drone) -> Value {
     let ev: Vec<Value> = s.events[..s.n_ev].iter().map(|e| json!([e.tick, e.ev as i32, e.obj, e.piece, e.n])).collect();
     // Facts the story needs about pieces the events mention, but only ones the attacker has seen.
     let pc = known_parts(&s, &m.seen);
-    let run = json!({"list": [d.clone()], "path": [path], "ev": ev, "end": [obj_row(&s, 0)], "pc": pc});
+    // bits: pieces this flight saw, so the copy prints darker where several flights overlapped.
+    let run = json!({"list": [d.clone()], "path": [path], "ev": ev, "end": [obj_row(&s, 0)], "pc": pc, "bits": s.known});
     m.recon.push(d);
     m.runs.push(run.clone());
     json!({"t": "run", "frames": frames, "run": run, "known": known_msg(m)})

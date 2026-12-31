@@ -19,6 +19,12 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 - `cli/`: headless matches. `cargo run --release -p cli 12000` measures how often random launches win.
 - `web/index.src.html`: the page. `./build.sh` builds the workspace and the WASM, then writes `web/index.html`.
 
+## Look and playback
+
+The art style is Carbon Copy: ivory paper, indigo ink, fluorescent orange for your own drones and plans, carmine for danger. The defender and the debrief see the original in crisp ink; the attacker's map is a carbon copy that prints darker where several flights saw the same thing, with ink stains where drones were destroyed. Closed doors print as stamps, plates as official seals, sentries as surveying instruments. Committing an attack stamps it, and the debrief is stamped CORE REACHED or REJECTED.
+
+Playback (the button next to Speed): Live plays everything at once; Director slows down around consequential events (sentry fire, a drone drained, a floor giving way, a plate, an EMP, the core) with a caption; Reconstruction replays the run once per drone, showing only what that drone spotted.
+
 ## Play over a LAN
 
     ./build.sh

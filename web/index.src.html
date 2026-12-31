@@ -4,7 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..800;1,75..125,400..800&display=swap">
 <style>
-:root{color-scheme:dark;--night:#0f2f57;--deep:#16406f;--line:#2d5d93;--paper:#f2f7ff;--muted:#a8c1e0;--ink:#0b1d33;--sun:#ffd84a;--red:#ff5a4e}
+/* Carbon Copy: ivory paper, indigo ink, fluorescent orange for the player's own drones and plans, carmine for danger. */
+:root{color-scheme:light;--night:#efe8d8;--deep:#e4dbc6;--line:#c4b99f;--paper:#1f2a5c;--muted:#5e6390;--ink:#1a2350;--sun:#ff6a1f;--red:#c42a45}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--night);color:var(--paper);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
 button,select,input{font:inherit;color:inherit}
@@ -19,7 +20,7 @@ header{display:flex;gap:12px;align-items:center;justify-content:space-between;bo
 h1{font-size:clamp(19px,5vw,26px);font-stretch:125%;font-weight:800;line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.14em}
 h1 small{display:block;font-size:12px;font-weight:500;font-style:italic;letter-spacing:.04em;text-transform:none;color:var(--muted);margin-top:4px}
 select{min-height:44px;background:var(--deep);border:1px solid var(--line);border-radius:3px;padding:0 10px}
-canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;display:block;outline:2px solid var(--paper);outline-offset:4px;touch-action:manipulation}
+canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;display:block;outline:2px solid var(--paper);outline-offset:4px;box-shadow:0 2px 0 10px var(--deep);touch-action:manipulation}
 @media(max-width:819px) and (min-height:640px){#field{position:sticky;top:0;z-index:1;background:var(--night);padding-block:6px;margin-inline:-16px;padding-inline:16px}#out{scroll-margin-top:calc(50vh + 20px)}}
 @media(min-width:820px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:32px;align-items:start}header{grid-column:1/-1}#field{grid-row:2/span 5}canvas{max-height:calc(100vh - 190px);margin:6px}}
 </style>
@@ -68,7 +69,7 @@ p{margin:0 0 10px;max-width:60ch}
 #bar button:not(#go){background:var(--night)}
 </style>
 </main>
-<div id="bar"><button id="fast" aria-pressed="false">Speed 1×</button><button id="go">Launch</button><button id="reset">End recon</button></div>
+<div id="bar"><button id="fast" aria-pressed="false">Speed 1×</button><button id="mode" aria-label="Playback mode" title="Live: everything at once. Director: slows down around key moments. Reconstruction: replays each drone in turn.">Live</button><button id="go">Launch</button><button id="reset">End recon</button></div>
 <script>
 {
 const WASM="@@WASM@@";
@@ -90,7 +91,9 @@ const K=[
  {n:"Decoy",w:2,v:30,e:3000,c:20,s:120,support:1,d:"Support. Runs so hot that sentries fire at it first. Can't capture the core.",p:"M20 2L25 14L38 14L28 23L32 36L20 28L8 36L12 23L2 14L15 14Z"},
  {n:"EMP drone",w:2,v:30,e:400,c:25,s:120,u:1,support:1,d:"Support. Carries one EMP: when a sentry comes within 230 it fires by itself, and every sentry within 280 it can see stops firing for 5 s. Can't capture the core.",p:"M24 2L7 23H18L15 38L33 15H22Z"}];
 // Blueprint palette. Canvas colours live here; page colours are the CSS tokens above.
-const P={bg:"#1a4f8b",street:"#164476",night:"#123c6b",grid:"#225a98",gridB:"#2c6aad",ref:"#8db3e0",line:"#f2f7ff",soft:"#a9c8ec",shore:"#a9c8ec",paper:"#f2f7ff",sand:"#9fb6d1",ink:"#0b1d33",red:"#ff5a4e",sun:"#ffd84a",amber:"#ff9f43",trail:"#f2f7ff"};
+// Carbon Copy palette. line is the indigo ink; sun is fluorescent orange, kept for the player's own drones, routes and
+// plans; red is carmine, kept for danger (sentries, traps, losses).
+const P={bg:"#f3ede0",street:"#e2d8c3",night:"#1f2a5c",grid:"#e6dfcf",gridB:"#d9cfba",ref:"#9a96b6",line:"#23306b",soft:"#7c85b8",shore:"#8a91c0",paper:"#f3ede0",sand:"#cbc3b1",ink:"#1a2350",red:"#c42a45",sun:"#ff6a1f",amber:"#c42a45",trail:"#ff6a1f"};
 // Each kind leaves its own trail: breacher solid and heavy, recon dotted, runner dash-dot, anchor fine, decoy glowing, EMP dashed.
 const TR=[{w:8,d:[]},{w:6,d:[1,13],cap:"round"},{w:5,d:[22,8,3,8]},{w:3,d:[]},{w:4,d:[],glow:1},{w:4,d:[8,6]}];
 const icon=k=>`<svg viewBox="0 0 40 40" aria-hidden="true"><path d="${K[k].p}" fill="#ffd84a" stroke="#1b2232" stroke-width="3"/></svg>`;
@@ -118,7 +121,8 @@ const start=()=>({level:0,sel:0,m:LV.map(fresh)});
 // known: bit per piece mapped so far, over every run. flash: when each piece was first seen during the live run.
 // scouted: what recon had mapped when the attack was committed, for the debrief.
 // seg: per piece, which stretches are mapped. levelPieces: the level as built. streetY: where the street starts.
-let S,E,known=0,base=0,scouted=0,seg=[],scoutedSeg=[],levelPieces=[],streetY=1024,flash={},trails=[],plan=[],run=null,fast=1,last=null;
+// imp: per piece, how many flights saw it (more flights print darker on the copy).
+let imp={},S,E,known=0,base=0,scouted=0,seg=[],scoutedSeg=[],levelPieces=[],streetY=1024,flash={},trails=[],plan=[],run=null,fast=1,last=null;
 const cv=$("c"),C=cv.getContext("2d");
 const i32=(p,n)=>new Int32Array(E.memory.buffer,p,n);
 const objs=(w,n)=>{const a=i32(E.objects(w),54);return Array.from({length:n},(_,i)=>({x:a[i*9]/10,y:a[i*9+1]/10,vx:a[i*9+2],vy:a[i*9+3],e:a[i*9+4],s:a[i*9+5],lx:a[i*9+6]/1000,ly:a[i*9+7]/1000,b:a[i*9+8]}))};
@@ -188,16 +192,17 @@ const advance=(r,n)=>{if(r.remote)return advanceRemote(r,n);let d=0;while(n--&&!
  if(r.live){const now=performance.now();for(let k=0;k<32;k++){const m=E.seen(0,k),fresh=m&~seg[k]&~(r.seg[k]||0);if(fresh)flash[k]={t:now,m:fresh};r.seg[k]=m}}return d};
 const begin=list=>{const r={list:list.map(o=>({...o})),path:list.map(()=>[])};setup(0,r.list);return r};
 // Every past launch stays on the chart as a trail; older ones fade.
-const finish=(r,d)=>{known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>seg[k]|=m);trails.push({list:r.list,path:r.path});if(trails.length>6)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
+const finish=(r,d)=>{known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>{seg[k]|=m;if(m&&!(base>>>k&1))imp[k]=(imp[k]||0)+1});trails.push({list:r.list,path:r.path,end:objs(0,r.list.length)});if(trails.length>6)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
 // The map and trails are rebuilt by replaying past runs: same inputs, same result.
 // The attacker's map in LAN play: the stretches the server sent, plus past flights for trails and the story.
-const netRecall=()=>{flash={};trails=[];last=null;E.load(0,S.level,0);base=E.known(0)>>>0;const kn=netKnown;
+const netRecall=()=>{flash={};trails=[];last=null;imp={};E.load(0,S.level,0);base=E.known(0)>>>0;const kn=netKnown;
  if(!kn){known=base;seg=segsOf(0);E.load(0,S.level,base);levelPieces=pieces(0)}
  else{known=kn.known>>>0;seg=kn.seg.slice();levelPieces=kn.parts.map(partRow);M().recon=kn.recon;
-  for(const r of kn.runs.slice(-6))trails.push({list:r.list,path:r.path});
+  for(const r of kn.runs){for(let k=0;k<32;k++)if((r.bits>>>k&1)&&!(base>>>k&1))imp[k]=(imp[k]||0)+1}
+  for(const r of kn.runs.slice(-6))trails.push({list:r.list,path:r.path,end:r.end.map(objRow)});
   const r=kn.runs[kn.runs.length-1];if(r)last={list:r.list,ev:r.ev.map(e=>({t:e[0],e:e[1],o:e[2],p:e[3],n:e[4]})),end:r.end.map(objRow),pc:r.pc.map(partRow),won:false}}
  streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;scouted=known;scoutedSeg=seg.slice()};
-const recall=()=>{if(remote()){netRecall();return}E.load(0,S.level,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
+const recall=()=>{imp={};if(remote()){netRecall();return}E.load(0,S.level,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
  setup(0,[]);levelPieces=pieces(0);streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;
  for(const o of M().recon){const r=begin([o]);finish(r,advance(r,9999))}
  scouted=known;scoutedSeg=seg.slice();if(M().phase==="done"){const r=begin(M().strike);finish(r,advance(r,9999))}};
@@ -205,9 +210,11 @@ const recall=()=>{if(remote()){netRecall();return}E.load(0,S.level,0);known=base
 // plan.end: how each forecast ends, so a flat battery can be marked where it happens.
 const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s)};
 
-// Blueprint sheet: blue with a drafting grid, the street band darker. Drawn once.
+// The sheet: ivory paper with a faint ruled grid and paper grain. Drawn once.
 const sheet=document.createElement("canvas");sheet.width=1000;sheet.height=1200;
 {const g=sheet.getContext("2d");g.fillStyle=P.bg;g.fillRect(0,0,1000,1200);
+ // Grain: fixed pseudo-random flecks, so the paper looks the same every time.
+ let r=7;const rnd=()=>(r=(r*16807)%2147483647)/2147483647;g.fillStyle=P.line;for(let i=0;i<9000;i++){g.globalAlpha=.02+rnd()*.05;g.fillRect(rnd()*1000,rnd()*1200,1+rnd()*2,1)}g.globalAlpha=1;
  for(let x=0;x<=1000;x+=50){g.fillStyle=x%250?P.grid:P.gridB;g.fillRect(x-1,0,2,1200)}
  for(let y=0;y<=1200;y+=50){g.fillStyle=y%250?P.grid:P.gridB;g.fillRect(0,y-1,1000,2)}}
 // Grid references along the margins and room names, in faint drafting letters.
@@ -233,6 +240,21 @@ const trail=(p,k,c,a)=>{if(p.length<2)return;const t=TR[k];C.save();C.lineJoin="
 const rose=(x,y)=>{C.save();C.translate(x,y);C.fillStyle=P.red;C.strokeStyle=P.ink;C.lineWidth=2.5;C.beginPath();
  for(let i=0;i<16;i++){const r=i%2?12:i%4?28:48,a=i*Math.PI/8-Math.PI/2;C.lineTo(Math.cos(a)*r,Math.sin(a)*r)}
  C.closePath();C.fill();C.stroke();C.fillStyle=P.paper;C.beginPath();C.arc(0,0,6,0,7);C.fill();C.restore()};
+// An ink stain where a drone was destroyed: a blot and a few splashes, fixed by position.
+const stain=(x,y)=>{let r=(Math.round(x)*73856093^Math.round(y)*19349663)>>>0||1;const rnd=()=>(r=(r*16807)%2147483647)/2147483647;
+ C.save();C.fillStyle=P.line;C.globalAlpha=.32;C.beginPath();for(let i=0;i<14;i++){const a=i/14*Math.PI*2,d=16+rnd()*12;C.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}C.closePath();C.fill();
+ C.globalAlpha=.4;for(let i=0;i<6;i++){const a=rnd()*Math.PI*2,d=30+rnd()*22;C.beginPath();C.arc(x+Math.cos(a)*d,y+Math.sin(a)*d,2+rnd()*4,0,7);C.fill()}C.restore()};
+// An official seal (plates): a serrated ring with an inner ring.
+const seal=(x,y,r,c,filled)=>{C.save();C.beginPath();for(let i=0;i<48;i++){const a=i/48*Math.PI*2,d=i%2?r:r-6;C.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}C.closePath();
+ if(filled){C.fillStyle=c;C.globalAlpha=.25;C.fill();C.globalAlpha=1}C.strokeStyle=c;C.lineWidth=2.5;C.stroke();C.beginPath();C.arc(x,y,r-14,0,7);C.stroke();C.restore()};
+// A surveying instrument (sentries): a tripod with the instrument head, its lens in carmine.
+const instrument=(x,y,c,lens)=>{C.save();C.strokeStyle=c;C.lineWidth=4;C.lineCap="round";C.beginPath();
+ C.moveTo(x,y-4);C.lineTo(x-20,y+24);C.moveTo(x,y-4);C.lineTo(x+20,y+24);C.moveTo(x,y-4);C.lineTo(x,y+26);C.stroke();
+ C.fillStyle=c;C.fillRect(x-14,y-22,28,18);C.fillStyle=lens;C.beginPath();C.arc(x+10,y-13,5,0,7);C.fill();C.restore()};
+// A rubber stamp: a rotated box with spaced capitals.
+const stamp=(t,x,y,c,s,rot,a)=>{C.save();C.translate(x,y);C.rotate(rot);C.globalAlpha=a;C.font=`800 ${s}px Archivo,sans-serif`;if("letterSpacing"in C)C.letterSpacing=`${s/5}px`;
+ const w=C.measureText(t).width+s*1.2,h=s*1.7;C.strokeStyle=c;C.lineWidth=s/7;C.strokeRect(-w/2,-h/2,w,h);C.lineWidth=s/18;C.strokeRect(-w/2+s/4,-h/2+s/4,w-s/2,h-s/2);
+ C.fillStyle=c;C.textAlign="center";C.textBaseline="middle";C.fillText(t,0,2);C.restore()};
 const cross=(x,y,r,c,w)=>{C.strokeStyle=c;C.lineWidth=w;C.beginPath();C.moveTo(x-r,y-r);C.lineTo(x+r,y+r);C.moveTo(x+r,y-r);C.lineTo(x-r,y+r);C.stroke()};
 // Agents wait on the street. The release clock sits beside the selected one, away from where its route starts.
 const BASE=1170;
@@ -253,39 +275,50 @@ const route=(o,sel)=>{const p=[[o.x,BASE],...o.route];C.save();C.lineJoin="round
   if(gone)text("release to remove",x,y-34,P.red,18,1);
   C.font="700 16px Archivo,sans-serif";C.fillStyle=P.line;C.textAlign="center";C.textBaseline="middle";C.fillText(j+1,x,y+1);
   if(w)text("waits "+secs(w),x,y-30,P.sun,18,1)})};
+// On top of a run: the commit stamp as the attack begins, and Director or Reconstruction captions.
+const overlay=()=>{const age=performance.now()-(run.stamp||0);
+ if(run.stamp&&age<1600){const k=Math.min(1,age/250);stamp("COMMITTED",500,560,P.sun,60*(1.6-.6*k),-.12,Math.min(1,k*1.4)*(age>1100?1-(age-1100)/500:1))}
+ const cap=run.focus!=null?`Reconstruction · ${K[run.list[run.focus].k].n} (${run.focus+1} of ${run.list.length})`:mode===1&&run.caption?run.caption:"";
+ if(cap)text(cap,500,62,P.sun,24)};
 const draw=()=>{
  C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,streetY,1000,1200-streetY);C.globalAlpha=1;refs();
  if(!run&&!remote())setup(0,[]);
  // Only the public shell and what drones have seen are drawn; the rest of the interior stays blank.
- const R=run&&run.remote,debrief=!run&&M().phase==="done",defending=!run&&!remote()&&(M().phase==="defend"||(NET&&seat==="defender"&&M().phase!=="done")),kn=debrief||defending?0xffffffff:run?(R?run.k:E.known(0)>>>0)|known:known,
-  mask=k=>debrief||defending||R||remote()?FULL:k<32?seg[k]|(run?E.seen(0,k):0):0,pc=(R?run.parts:remote()?levelPieces:pieces(0)).filter(p=>mask(p.i)),ink=P.ink,L=P.line,gates=new Set(pc.filter(p=>p.k===3).map(p=>p.b));
- // Pieces after the building's own were placed by the defender: they're labelled TRAP and outlined in amber.
+ const R=run&&run.remote,focusMask=run&&run.focus!=null?seenBy(run):null,debrief=!run&&M().phase==="done",defending=!run&&!remote()&&(M().phase==="defend"||(NET&&seat==="defender"&&M().phase!=="done")),kn=debrief||defending?0xffffffff:run?(R?run.k:E.known(0)>>>0)|known:known,
+  mask=k=>debrief||defending||R||remote()?FULL:k<32?seg[k]|(run?E.seen(0,k):0):0,pc=(R?run.parts:remote()?levelPieces:pieces(0)).filter(p=>mask(p.i)&&(!focusMask||focusMask(p.i))),ink=P.ink,L=P.line,gates=new Set(pc.filter(p=>p.k===3).map(p=>p.b));
+ // The attacker's map is a carbon copy: a faint offset impression under each mark, darker where more flights saw it.
+ // The defender's view and the debrief are the original, in crisp ink.
+ const copy=!debrief&&!defending,inkA=p=>!copy||base>>>p.i&1?1:Math.min(1,.5+.18*(imp[p.i]||1));
+ // Pieces after the building's own were placed by the defender: they're labelled TRAP and outlined in carmine.
  const trap=p=>p.i>=LEVEL_N[S.level],tg=p=>trap(p)?"trap · ":"";
  // Wiring: a dotted line from each plate to the door it moves, so cause and effect are on the plan.
  for(const p of pc)if(p.k===3){const g=pc.find(q=>q.i===p.b);if(g){C.save();C.strokeStyle=P.sun;C.globalAlpha=.75;C.lineWidth=3;C.lineCap="round";C.setLineDash([2,10]);
   C.beginPath();C.moveTo(p.x+p.w/2,p.y+p.h/2);C.lineTo(g.x+g.w/2,g.y+g.h/2);C.stroke();C.restore()}}
  for(const p of pc){const cx=p.x+p.w/2,cy=p.y+p.h/2;
   if(p.k===2){if(p.up){hatch(p.x,p.y,p.w,p.h,P.soft,22);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text(tg(p)+"weak floor · holds "+p.a,cx,cy,L,26,1)}
-   else{C.fillStyle=P.night;C.fillRect(p.x,p.y,p.w,p.h);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text("hole",cx,cy,L,26)}}
-  if(p.k===3){if(!p.up){C.fillStyle=P.soft;C.globalAlpha=.3;C.fillRect(p.x,p.y,p.w,p.h);C.globalAlpha=1}
-   C.strokeStyle=L;C.lineWidth=4;C.strokeRect(p.x+2,p.y+2,p.w-4,p.h-4);C.lineWidth=2;C.strokeRect(p.x+11,p.y+11,p.w-22,p.h-22);text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,cy,L,20)}}
+   else{C.fillStyle=P.night;C.fillRect(p.x,p.y,p.w,p.h);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text("hole",cx,cy,P.paper,26)}}
+  // A plate is an official seal on its square; pressed, the seal is inked in.
+  if(p.k===3){C.strokeStyle=L;C.lineWidth=2;C.setLineDash([6,5]);C.strokeRect(p.x+2,p.y+2,p.w-4,p.h-4);C.setLineDash([]);seal(cx,cy,Math.min(p.w,p.h)/2-4,L,!p.up);
+   text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,p.y+p.h+18,L,18)}}
  const late=[];
  for(const whole of pc)for(const p of whole.k===1?parts(whole,mask(whole.i)).map(r=>({...whole,...r})):[whole]){const cx=p.x+p.w/2,cy=p.y+p.h/2,big=Math.max(p.w,p.h)>=90;
   if(p.k===1){
-   if(p.up&&gates.has(p.i)){C.fillStyle=P.sun;C.fillRect(p.x,p.y,p.w,p.h);if(big)late.push(()=>text(trap(p)?"trap door":"door",cx,cy+32,P.sun,18))}
+   C.globalAlpha=inkA(p);
+   // A closed door is printed like a rubber stamp: a solid block with a perforated paper centre line.
+   if(p.up&&gates.has(p.i)){C.fillStyle=P.line;C.fillRect(p.x,p.y,p.w,p.h);C.save();C.strokeStyle=P.paper;C.lineWidth=4;C.setLineDash([8,7]);C.beginPath();if(p.w>=p.h){C.moveTo(p.x+6,cy);C.lineTo(p.x+p.w-6,cy)}else{C.moveTo(cx,p.y+6);C.lineTo(cx,p.y+p.h-6)}C.stroke();C.restore();if(big)late.push(()=>text(trap(p)?"trap door":"door",cx,cy+32,P.line,18))}
    else if(p.up&&p.a){hatch(p.x,p.y,p.w,p.h,L,10,1);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);
     if(big)late.push(()=>{if(p.w>p.h)text("breaks at "+p.a,cx,cy+1,L,22,1);else{C.save();C.translate(cx,cy);C.rotate(-Math.PI/2);text("breaks at "+p.a,0,1,L,22,1);C.restore()}})}
-   else if(p.up){C.fillStyle=L;C.fillRect(p.x,p.y,p.w,p.h)}
-   // Open doors are dashed yellow; broken walls are dashed pale.
-   else{C.strokeStyle=p.a?P.soft:P.sun;C.lineWidth=3;C.setLineDash([10,8]);C.strokeRect(p.x,p.y,p.w,p.h);C.setLineDash([])}}
+   else if(p.up){if(copy){C.fillStyle=L;C.globalAlpha*=.28;C.fillRect(p.x+3,p.y+3,p.w,p.h);C.globalAlpha=inkA(p)}C.fillStyle=L;C.fillRect(p.x,p.y,p.w,p.h)}
+   // Open doors and broken walls are dashed.
+   else{C.strokeStyle=p.a?P.soft:P.line;C.lineWidth=3;C.setLineDash([10,8]);C.strokeRect(p.x,p.y,p.w,p.h);C.setLineDash([])}C.globalAlpha=1}
   if(p.k===6){const won=last&&last.won&&!run;
    C.strokeStyle=P.red;C.lineWidth=3;[44,70,96,122].forEach((r,j)=>{C.globalAlpha=1-j*.22;C.beginPath();C.arc(p.x,p.y,r,0,7);C.stroke()});C.globalAlpha=1;
    if(won)rose(p.x,p.y);else{C.fillStyle=P.red;C.beginPath();C.arc(p.x,p.y,20,0,7);C.fill()}
    text("heat core",p.x,p.y+(p.y<130?72:-66),L,22)}
   const jam=run&&p.k===5?(R?run.jam[p.i]||0:E.jam(0,p.i)):0;
-  if(p.k===5){C.beginPath();C.arc(p.x,p.y,p.a,0,7);C.fillStyle=jam?P.sand:P.red;C.globalAlpha=.1;C.fill();C.globalAlpha=1;C.strokeStyle=P.red;C.lineWidth=4;C.lineCap="round";C.setLineDash([2,14]);C.stroke();C.setLineDash([]);C.lineCap="butt";
-   C.fillStyle=L;C.beginPath();C.moveTo(p.x,p.y-30);C.lineTo(p.x+27,p.y+18);C.lineTo(p.x-27,p.y+18);C.closePath();C.fill();C.fillStyle=P.red;C.beginPath();C.arc(p.x,p.y+4,8,0,7);C.fill();
-   text(trap(p)?"trap · sentry":"sentry",p.x,p.y+50,L,22);if(jam)text(`jammed ${(jam/60).toFixed(1)} s`,p.x,p.y-44,P.sun,20,1)}}
+  if(p.k===5){C.beginPath();C.arc(p.x,p.y,p.a,0,7);C.fillStyle=jam?P.sand:P.red;C.globalAlpha=.07;C.fill();C.globalAlpha=jam?.4:1;C.strokeStyle=P.red;C.lineWidth=3;C.lineCap="round";C.setLineDash([2,12]);C.stroke();C.setLineDash([]);C.lineCap="butt";C.globalAlpha=1;
+   instrument(p.x,p.y,jam?P.soft:L,jam?P.soft:P.red);
+   text(trap(p)?"trap · sentry":"sentry",p.x,p.y+50,L,22);if(jam)text(`jammed ${(jam/60).toFixed(1)} s`,p.x,p.y-44,P.line,20,1)}}
  for(const p of pc)if(trap(p)&&p.k!==6){C.save();C.strokeStyle=P.amber;C.lineWidth=3;C.setLineDash([4,6]);if(p.w||p.h)C.strokeRect(p.x-14,p.y-14,p.w+28,p.h+28);else{C.beginPath();C.arc(p.x,p.y,40,0,7);C.stroke()}C.restore()}
  // Debrief: everything is shown, and what recon never saw is outlined in red.
  if(debrief)for(const p of pc){const miss=FULL&~(scoutedSeg[p.i]||0);if(!miss||(p.k!==1&&scoutedSeg[p.i]))continue;C.save();C.strokeStyle=P.red;C.lineWidth=5;C.setLineDash([10,8]);
@@ -293,6 +326,8 @@ const draw=()=>{
   // Walls get the outline only; other features are labelled, clear of their own label.
   if(p.k!==1)late.push(()=>text("unseen",p.w||p.h?p.x+p.w/2:p.x,p.w||p.h?p.y-20:p.k===6?p.y+76:p.y-62,P.red,16))}
  late.forEach(f=>f());
+ // The verdict, stamped on the original: approved if the core was reached, rejected if not.
+ if(debrief&&last)stamp(last.won?"CORE REACHED":"REJECTED",500,streetY-90,last.won?P.line:P.red,46,-.1,.75);
  // Freshly seen pieces are sketched in with a yellow outline that fades.
  const now=performance.now();for(const p of pc){const f=flash[p.i],a=f&&1-(now-f.t)/1500;if(!(a>0))continue;C.save();C.globalAlpha=a;C.strokeStyle=P.sun;C.lineWidth=8;
   if(p.w||p.h)for(const r of parts(p,f.m))C.strokeRect(r.x-6,r.y-6,r.w+12,r.h+12);else{C.beginPath();C.arc(p.x,p.y,p.k===5?40:50,0,7);C.stroke()}C.restore()}
@@ -305,19 +340,22 @@ const draw=()=>{
    if(tool==="floor"&&w>=40&&h>=40){const c=floorCost(w,h);text(`costs ${c}`+(c>DEF_BUDGET-spent()?": too much":""),x+w/2,y-24,c>DEF_BUDGET-spent()?P.red:P.sun,20,1)}}
   const[cx0,cy0]=coreAt();C.setLineDash([3,7]);C.beginPath();C.arc(cx0,cy0,58,0,7);C.stroke();C.restore();
   if(pendingDoor>=0){const t=d.traps[pendingDoor];if(t)text("now tap where its plate goes",t.x+t.w/2,t.y-30,P.sun,20,1)}
-  if(!canReach){C.save();C.fillStyle=P.night;C.globalAlpha=.85;C.fillRect(150,520,700,90);C.restore();text("NO WAY TO THE CORE",500,550,P.red,30);text("Open a route before you commit",500,588,P.line,20,1)}}
+  if(!canReach){C.save();C.fillStyle=P.paper;C.globalAlpha=.94;C.fillRect(150,520,700,90);C.globalAlpha=1;C.strokeStyle=P.red;C.lineWidth=3;C.strokeRect(150,520,700,90);C.restore();text("NO WAY TO THE CORE",500,550,P.red,30);text("Open a route before you commit",500,588,P.line,20,1)}}
  const l=run?run.list:mine();
  trails.forEach((t,j)=>{const age=trails.length-1-j,a=run?.14:age?Math.max(.08,.32-age*.06):.7;t.path.forEach((p,i)=>trail(p,t.list[i].k,P.trail,a))});
+ // Destroyed drones (fell or drained) leave a permanent ink stain where they ended.
+ for(const t of trails)(t.end||[]).forEach((q,i)=>{const p=t.path[i];if((q.s===2||q.s===3)&&p&&p.length)stain(...p[p.length-1])});
  if(run){run.path.forEach((p,i)=>trail(p,l[i].k,P.trail,1));
-  (R?run.objs:objs(0,l.length)).forEach((q,i)=>{if(q.s>1&&q.s<5){cross(q.x,q.y,16,P.red,8);return}
+  (R?run.objs:objs(0,l.length)).forEach((q,i)=>{C.globalAlpha=run.focus!=null&&run.focus!==i?.22:1;if(q.s>1&&q.s<5){cross(q.x,q.y,16,P.red,8);C.globalAlpha=1;return}
    const was=run.e[i];if(q.s===1&&was-q.e>run.n*5)for(const p of pc)if(p.k===5&&Math.hypot(p.x-q.x,p.y-q.y)<=p.a+5){C.strokeStyle=P.red;C.lineWidth=7;C.beginPath();C.moveTo(p.x,p.y);C.lineTo(q.x,q.y);C.stroke()}
-   if(l[i].k===4&&q.e>0){const g=C.createRadialGradient(q.x,q.y,0,q.x,q.y,72);g.addColorStop(0,"rgba(255,216,74,.75)");g.addColorStop(1,"rgba(255,216,74,0)");C.fillStyle=g;C.beginPath();C.arc(q.x,q.y,72,0,7);C.fill()}
+   if(l[i].k===4&&q.e>0){const g=C.createRadialGradient(q.x,q.y,0,q.x,q.y,72);g.addColorStop(0,"rgba(255,106,31,.6)");g.addColorStop(1,"rgba(255,106,31,0)");C.fillStyle=g;C.beginPath();C.arc(q.x,q.y,72,0,7);C.fill()}
    // Camera: a 90-degree cone in the direction the drone faces, out to its sensor range.
    if(q.s===1){const a=Math.atan2(q.ly,q.lx),r=K[l[i].k].s;C.save();C.beginPath();C.moveTo(q.x,q.y);C.arc(q.x,q.y,r,a-Math.PI/4,a+Math.PI/4);C.closePath();
     C.fillStyle=P.soft;C.globalAlpha=.16;C.fill();C.globalAlpha=.5;C.strokeStyle=P.soft;C.lineWidth=2;C.setLineDash([4,8]);C.stroke();C.restore()}
    // Battery: a small bar above drones that have one; red below a quarter.
    const bat=K[l[i].k].b;if(bat&&q.s===1){const f=q.b/bat;C.fillStyle=P.night;C.fillRect(q.x-24,q.y-40,48,9);C.fillStyle=f<.25?P.red:P.sun;C.fillRect(q.x-23,q.y-39,46*f,7)}
-   run.e[i]=q.e;shape(l[i].k,q.x,q.y,1.15,q.e>0?P.sun:P.sand)})}
+   run.e[i]=q.e;shape(l[i].k,q.x,q.y,1.15,q.e>0?P.sun:P.sand);C.globalAlpha=1})
+  overlay()}
  else{
   // Forecast: the yellow band is where each agent will actually go, so a blocked route shows where it stops.
   plan.forEach((p,i)=>{if(p.length<2)return;const sel=i===S.sel;C.save();C.lineJoin=C.lineCap="round";path(p);C.strokeStyle=P.sun;C.globalAlpha=sel?.55:.25;C.lineWidth=sel?20:10;C.stroke();C.restore();
@@ -535,14 +573,32 @@ cv.addEventListener("touchstart",e=>{const t=e.touches[0];if(t&&grab(at(t)))e.pr
 // A run ends: a recon drone joins the record (and the next one starts with a fresh route), or the attack is resolved.
 // The run was recorded before it started (see the Send/Commit button), so this only updates the view.
 // Play the committed attack live: rebuild the recon map, remember it for the debrief, then run the strike team.
+// Playback. Live: everything at once. Director: slows down around consequential events, with a caption.
+// Reconstruction: replays the run once per drone, in order, showing only what that drone spotted.
+const MODES=["Live","Director","Reconstruction"];let mode=0;
+const CAP={3:n=>`The ${n} breaks a wall`,4:()=>"A floor gives way",5:n=>`The ${n} falls through`,6:n=>`The ${n} presses a plate`,7:n=>`A sentry fires on the ${n}`,
+ 8:n=>`The ${n} is drained`,11:n=>`The ${n} reaches the core`,14:n=>`The ${n}'s battery runs out`,15:n=>`The ${n} fires its EMP`};
+// Know the run's events before it plays (same inputs, same result), so Director can slow down ahead of them.
+const preEvents=list=>{setup(1,list);for(let i=0;i<3000&&!(E.step(1)&1);i++);return events(1)};
+const prepare=(r,ev)=>{r.marks=ev.filter(e=>CAP[e.e]).map(e=>({t:e.t,text:CAP[e.e](K[r.list[e.o].k].n.toLowerCase())}));r.spot=ev.filter(e=>e.e===1);
+ if(mode===2&&r.list.length>1)r.focus=0};
+const tickOf=r=>r.remote?r.tick:E.tick(0);
+// Director: a quarter speed from half a second before an event to almost a second after it.
+const pace=()=>{if(mode!==1||!run.marks)return 1;const t=tickOf(run),m=run.marks.find(m=>t>=m.t-30&&t<=m.t+50);run.caption=m?m.text:"";return m?.22:1};
+// Reconstruction: pieces known before the run, plus whatever the drone in focus has spotted so far.
+const seenBy=r=>{const t=tickOf(r),mineSeen=new Set(r.spot.filter(e=>e.o===r.focus&&e.t<=t).map(e=>e.p));return k=>k>=32||(base>>>k&1)||seg[k]||mineSeen.has(k)};
+const nextPass=()=>{run.focus++;setup(0,run.list);run.path=run.list.map(()=>[]);run.e=run.list.map(()=>0);run.seg=[];flash={}};
+const startRun=(list,stamped)=>{run=begin(list);run.seg=[];run.live=1;run.e=run.list.map(()=>0);run.n=0;run.stamp=stamped?performance.now():0;prepare(run,preEvents(list));
+ prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame)};
 const playAttack=()=>{const m=M();m.phase="attack";recall();scouted=known;scoutedSeg=seg.slice();m.phase="done";
- run=begin(m.strike);run.seg=[];run.live=1;run.e=run.list.map(()=>0);run.n=0;prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame)};
+ startRun(m.strike,1)};
 const over=d=>{const r=run;run=null;flash={};
  // A recon flight from the server: take its result as the new map.
  if(r.remote){awaiting=false;netKnown=r.msg.known;M().scout.route=[];recall();S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"});return}
  finish(r,d);S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"})};
 let prev=0,acc=0;
-const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast;prev=t;const n=Math.floor(acc);acc-=n;run.n=n;const d=n?advance(run,n):0;if(d&1)over(d);else{draw();requestAnimationFrame(frame)}};
+const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast*pace();prev=t;const n=Math.floor(acc);acc-=n;run.n=n;const d=n?advance(run,n):0;
+ if(d&1&&run.focus!=null&&run.focus<run.list.length-1){nextPass();draw();requestAnimationFrame(frame)}else if(d&1)over(d);else{draw();requestAnimationFrame(frame)}};
 
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;
  if(d.tool){tool=d.tool;if(pendingDoor>=0){M().defence.traps.splice(pendingDoor,1);pendingDoor=-1}pick=-1;all()}
@@ -555,6 +611,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
  else if(d.sel){S.sel=+d.sel;ui();if(!run)draw()}
  else if(d.d){const[k,s]=d.d.split(",");set(k,mine()[S.sel][k]+ +s)}
  else if(b.id==="rm"){mine().splice(S.sel,1);all()}
+ else if(b.id==="mode"){mode=(mode+1)%3;b.textContent=MODES[mode];try{localStorage.setItem("pul-mode",mode)}catch{}}
  else if(b.id==="fast"){fast=fast===1?3:1;b.textContent=`Speed ${fast}×`;b.setAttribute("aria-pressed",fast>1)}
  else if(d.seat){seat=d.seat;try{sessionStorage.setItem("pul-seat",seat)}catch{}wsSend({t:"join",seat,token:token()});ui()}
  else if(b.id==="reset"){if(NET){wsSend({t:"endRecon"});return}M().phase="attack";S.sel=0;all()}
@@ -570,7 +627,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
   const m=M();let list;
   if(m.phase==="recon"){const o=JSON.parse(JSON.stringify(m.scout));m.recon.push(o);m.scout.route=[];if(m.recon.length>=RECON)m.phase="attack";list=[o]}
   else{scouted=known;scoutedSeg=seg.slice();m.phase="done";list=m.strike}
-  save();run=begin(list);run.seg=[];run.live=1;run.e=run.list.map(()=>0);run.n=0;prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame)}});
+  save();startRun(list,m.phase==="done")}});
 document.addEventListener("input",e=>{const k=e.target.dataset.k;if(k)set(k,+e.target.value)});
 $("level").innerHTML=LV.map((n,i)=>`<option value="${i}">${n}</option>`).join("");
 $("level").addEventListener("change",e=>{if(NET){wsSend({t:"level",level:+e.target.value});return}S.level=+e.target.value;S.sel=0;pick=pendingDoor=-1;recall();all()});
@@ -591,7 +648,7 @@ const onMsg=msg=>{
  if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")){seat=null;try{sessionStorage.removeItem("pul-seat")}catch{}}ui();return}
  if(msg.t==="mine"){M().defence=msg.defence;return}
  if(msg.t==="known"){netKnown=msg;if(!run&&remote()){recall();all()}return}
- if(msg.t==="run"){run={remote:1,live:1,msg,list:msg.run.list,path:[[]],e:[0],n:0,frames:msg.frames,fi:0,tick:0,objs:[],parts:levelPieces,k:known,jam:{}};
+ if(msg.t==="run"){run={remote:1,live:1,msg,list:msg.run.list,path:[[]],e:[0],n:0,frames:msg.frames,fi:0,tick:0,objs:[],parts:levelPieces,k:known,jam:{}};prepare(run,msg.run.ev.map(e=>({t:e[0],e:e[1],o:e[2],p:e[3],n:e[4]})));
   prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame);return}
  if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,recon:msg.recon,strike:msg.strike};netKnown=null;
   if(msg.played){recall();all()}else playAttack();return}
@@ -610,6 +667,7 @@ const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}
  // Measure each building: how many pieces it uses and where its core starts.
  S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y]});
+ try{mode=+(localStorage.getItem("pul-mode")||0)%3}catch{}$("mode").textContent=MODES[mode];
  S=ok(s)&&!NET?s:start();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
 window.claude?.hot?.snapshot?.(()=>S);
 if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data);
