@@ -4,7 +4,7 @@ Prototype of a two-player game set in an apartment. Both players see the outer w
 
 A match runs in five steps:
 
-1. Defence: the defender commits the interior and its traps. (For now these are five fixed buildings: the apartment, plus Studio 04, Two-bedroom flat, Courtyard house and Hotel wing from the POST-U-LATE-Blueprints package, which are bare walls and fixtures with no traps yet.)
+1. Defence: the defender picks where the heat core sits and spends 100 points on traps: sentries (30), weak floors that hold 3 (15) and door traps, a door left open in a doorway plus a plate that slams it shut (25). The building's walls are fixed. Commit is blocked unless some drone could still reach the core. Then the device is passed to the attacker (two players on one device for now). Buildings: the apartment, Studio 04, Two-bedroom flat, Courtyard house, Hotel wing.
 2. Recon: the attacker gets three recon drones and sends them in one at a time. Each has a 12-second battery and a camera that sees a 90-degree cone in the direction it moves; hovering at a waypoint pans the camera all the way round.
 3. Revision: whatever each drone sees is added to the shared blueprint, and the attacker plans the next route from it. Walls are mapped in 16 stretches, so only the part a camera actually saw is drawn, and the forecast only uses those stretches. Recon drones can spot the core but can't take it.
 4. Commitment: when the drones are used up or the attacker ends recon, they commit one attack plan with the strike team (breacher, runner, anchor, decoy). Every strike drone needs a route. Each run is saved before it plays, so reloading the page mid-run can't undo it.
