@@ -172,6 +172,9 @@ impl Sim {
     /// An empty world with mapping off, for a forecast built piece by piece with `put`.
     pub fn blank(&mut self) { *self = Sim::new(); self.mapping = false; }
     pub fn put(&mut self, k: usize, p: Piece) { if k < MAX_PIECES { self.pieces[k] = p; } }
+    /// Set whether piece `k` is standing: damage from earlier runs (a broken wall, a collapsed floor, a pressed plate
+    /// and the door it moved) carries over into later ones.
+    pub fn set_up(&mut self, k: usize, up: bool) { if k < MAX_PIECES && self.pieces[k].kind != PieceKind::None { self.pieces[k].up = up; } }
 
     /// Map some stretches of piece `k`. The first sighting of a piece is logged.
     fn mark(&mut self, i: usize, k: usize, segs: u32) {

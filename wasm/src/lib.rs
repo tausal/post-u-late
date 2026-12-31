@@ -21,6 +21,8 @@ fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as u
 #[no_mangle] pub extern "C" fn seen(w: u32, k: u32) -> u32 { s(w).seen.get(k as usize).copied().unwrap_or(0) }
 /// Start an empty forecast world (mapping off), then add only what has been mapped with `put`.
 #[no_mangle] pub extern "C" fn blank(w: u32) { s(w).blank() }
+/// Carry damage over from an earlier run: whether piece `k` is still standing.
+#[no_mangle] pub extern "C" fn set_up(w: u32, k: u32, up: u32) { s(w).set_up(k as usize, up != 0) }
 /// Place one piece. `kind` as `PieceKind`; `b` < 0 for a plate whose door isn't mapped.
 #[no_mangle] pub extern "C" fn put(w: u32, k: u32, kind: u32, x: i32, y: i32, pw: i32, ph: i32, a: i32, b: i32, up: u32) {
     let kind = match kind { 1 => PieceKind::Wall, 2 => PieceKind::Floor, 3 => PieceKind::Plate, 5 => PieceKind::Sentry, 6 => PieceKind::Core, _ => return };

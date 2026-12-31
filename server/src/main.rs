@@ -74,6 +74,9 @@ struct Match {
     /// Traps the attacker saw in an earlier round, as they were then: (piece, round, parts). The defender may have
     /// changed them since; the attacker keeps them until a drone sees that trap again.
     last_seen: Vec<(usize, usize, Value)>,
+    /// Pieces earlier runs changed (piece, standing): broken walls, collapsed floors, pressed plates and the doors
+    /// they moved. Every later run in the match starts from them.
+    damage: std::collections::BTreeMap<usize, bool>,
 }
 
 struct Seat { token: String, tx: Option<UnboundedSender<String>> }
@@ -256,6 +259,7 @@ fn catch_up(r: &Room, seat: usize) {
     let m = &r.m;
     if seat == 0 { if let Some(d) = &m.defence { send(r, 0, &json!({"t": "mine", "defence": d})); } }
     if seat == 0 && m.phase == Phase::Revise { send(r, 0, &json!({"t": "mine", "defence": m.defence})); }
+    if seat == 0 && !m.damage.is_empty() { send(r, 0, &json!({"t": "damage", "damage": damage_json(m)})); }
     if seat == 1 && m.phase != Phase::Defend { send(r, 1, &known_msg(m)); }
     if m.phase == Phase::Done { send(r, seat, &reveal_msg(m, true)); }
 }
@@ -303,6 +307,7 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
             // Fly the strike team here too: its result decides whether there is another round, and what it saw
             // joins the attacker's map.
             let before = m.seen;
+            let damage_before = damage_json(m);
             let (msg, won) = fly(m, strike.clone());
             m.past.push(json!({"recon": m.recon, "strike": strike, "won": won, "defence": m.defence}));
             m.strike = strike.clone();
@@ -332,7 +337,9 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
                 m.phase = Phase::Revise;
                 let msg = with_known(msg, m);
                 send(r, 1, &msg);
-                send(r, 0, &json!({"t": "strike", "list": strike, "round": round}));
+                // The defender replays the attack locally, from the damage as it stood, then gets the new damage.
+                send(r, 0, &json!({"t": "strike", "list": strike, "round": round, "damage": damage_before}));
+                send(r, 0, &json!({"t": "damage", "damage": damage_json(&r.m)}));
             }
         }
         ("revise", 0, Phase::Revise) => {
@@ -347,6 +354,13 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
             }).count();
             if changed > CHANGES { return Err(format!("Only {CHANGES} changes are allowed between rounds.")); }
             check_defence(m.level, &d)?;
+            // A trap that was added, moved or removed starts fresh; damage to everything else stays.
+            let (was, now) = (defence_pieces(m.level, &old), defence_pieces(m.level, &d));
+            let same = |a: &Piece, b: &Piece| (a.kind as i32, a.x, a.y, a.w, a.h) == (b.kind as i32, b.x, b.y, b.w, b.h);
+            for (k, p) in was.iter().chain(now.iter()) {
+                let other = if was.iter().any(|(j, _)| j == k) { now.iter().find(|(j, _)| j == k) } else { was.iter().find(|(j, _)| j == k) };
+                if !other.is_some_and(|(_, q)| same(p, q)) { m.damage.remove(k); }
+            }
             m.defence = Some(d);
             m.phase = Phase::Recon;
             send(r, 1, &known_msg(&r.m));
@@ -385,7 +399,7 @@ fn defence_pieces(level: usize, d: &Defence) -> Vec<(usize, Piece)> {
 /// Breakable walls are free: they help the attacker.
 fn built_in_value(level: usize) -> i64 {
     levels::LEVELS[level].iter().map(|p| match p.kind {
-        PieceKind::Sentry => 30, PieceKind::Plate => 25, PieceKind::Floor => 5 + (p.w * p.h + 2499) / 2500, _ => 0,
+        PieceKind::Sentry => 30, PieceKind::Plate => 25, PieceKind::Floor => floor_cost(p.w, p.h), _ => 0,
     }).sum()
 }
 /// A placed sentry must stay this far from every entrance (its 190 range plus a margin), as the page enforces.
@@ -403,12 +417,18 @@ fn entrances(level: usize) -> Vec<(i64, i64, i64)> {
     if at < 999 { out.push((at, 1000, y)); }
     out
 }
+/// A weak floor costs 8 plus 1 for every 1,600 square units (40 x 40), as the page counts it.
+fn floor_cost(w: i64, h: i64) -> i64 { 8 + (w * h + 1599) / 1600 }
+/// Weak floors keep the same distance from entrances as sentries, measured from the nearest part of the floor.
+fn rect_near_entrance(level: usize, x: i64, y: i64, w: i64, h: i64) -> bool {
+    entrances(level).iter().any(|&(x0, x1, ey)| { let dx = (x0 - (x + w)).max(0).max(x - x1); let dy = (ey - (y + h)).max(0).max(y - ey); dx * dx + dy * dy < ENTRY_GAP * ENTRY_GAP })
+}
 fn near_entrance(level: usize, x: i64, y: i64) -> bool {
     entrances(level).iter().any(|&(x0, x1, ey)| { let dx = (x0 - x).max(0).max(x - x1); let dy = y - ey; dx * dx + dy * dy < ENTRY_GAP * ENTRY_GAP })
 }
 fn trap_cost(t: &Trap) -> i64 {
     if t.gone { return 0; }
-    match t.t.as_str() { "sentry" => 30, "door" => 25, "floor" => 5 + (t.w * t.h + 2499) / 2500, _ => 1000 }
+    match t.t.as_str() { "sentry" => 30, "door" => 25, "floor" => floor_cost(t.w, t.h), _ => 1000 }
 }
 /// Budget, room for the pieces, and everything inside the field. (The page also checks the core can be reached.)
 fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
@@ -418,6 +438,7 @@ fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
     let inside = |p: &Piece| p.x >= 0 && p.y >= 0 && p.x + p.w <= 1000 && p.y + p.h <= 1200 && p.w <= 1000 && p.h <= 1200;
     if !pieces.iter().all(|(_, p)| inside(p)) { return Err("A trap is outside the building.".into()); }
     if d.traps.iter().any(|t| t.t == "door" && (t.px.is_none() || t.w.max(t.h) > 240)) { return Err("Every door trap needs its plate.".into()); }
+    if d.traps.iter().any(|t| !t.gone && t.t == "floor" && rect_near_entrance(level, t.x, t.y, t.w, t.h)) { return Err(format!("A weak floor is too close to an entrance (it must be at least {ENTRY_GAP} away).")); }
     if d.traps.iter().any(|t| !t.gone && t.t == "sentry" && near_entrance(level, t.x, t.y)) { return Err(format!("A sentry is too close to an entrance (it must be at least {ENTRY_GAP} away).")); }
     Ok(())
 }
@@ -426,6 +447,7 @@ fn world(m: &Match) -> Sim {
     let mut s = Sim::new();
     s.load(m.level, u32::MAX);
     if let Some(d) = &m.defence { for (i, p) in defence_pieces(m.level, d) { s.put(i, p); } }
+    for (&k, &up) in &m.damage { s.set_up(k, up); }
     s
 }
 
@@ -481,6 +503,7 @@ fn fly(m: &mut Match, list: Vec<Drone>) -> (Value, bool) {
         for [x, y, w] in &d.route { s.waypoint(*x, *y, (*w as u32) * 6); }
     }
     let n = list.len();
+    let start: Vec<bool> = s.pieces.iter().map(|p| p.up).collect();
     let (mut frames, mut paths, mut last_parts) = (vec![], vec![vec![]; n], Value::Null);
     let mut won = false;
     loop {
@@ -501,6 +524,8 @@ fn fly(m: &mut Match, list: Vec<Drone>) -> (Value, bool) {
         if s.done { break; }
     }
     for (a, b) in m.seen.iter_mut().zip(s.seen) { *a |= b; }
+    // Whatever this run broke, collapsed or pressed stays that way for the rest of the match.
+    for (k, p) in s.pieces.iter().enumerate() { if p.kind != PieceKind::None && p.up != start[k] { m.damage.insert(k, p.up); } }
     let ev: Vec<Value> = s.events[..s.n_ev].iter().map(|e| json!([e.tick, e.ev as i32, e.obj, e.piece, e.n])).collect();
     // Facts the story needs about pieces the events mention, but only ones the attacker has seen.
     let pc = known_parts(&s, &m.seen);
@@ -510,5 +535,7 @@ fn fly(m: &mut Match, list: Vec<Drone>) -> (Value, bool) {
     m.runs.push(run.clone());
     (json!({"t": "run", "frames": frames, "run": run}), won)
 }
+/// The damage as the page stores it: {piece: 1 standing / 0 not}.
+fn damage_json(m: &Match) -> Value { json!(m.damage.iter().map(|(k, up)| (k.to_string(), json!(*up as i32))).collect::<serde_json::Map<String, Value>>()) }
 /// Attach the attacker's updated map, so the replay ends on it.
 fn with_known(mut msg: Value, m: &Match) -> Value { msg["known"] = known_msg(m); msg }
