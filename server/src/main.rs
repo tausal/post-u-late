@@ -20,6 +20,10 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 const RECON: usize = 3;
+/// If an attack fails, the attacker goes again with one recon drone fewer (3, 2, 1), keeping the map.
+const ROUNDS: usize = 3;
+/// Between rounds the defender may add, move or remove this many traps. The core stays put.
+const CHANGES: usize = 2;
 /// The recon drone's kind in `sim::KINDS`; strike drones are every other kind.
 const RECON_KIND: usize = 1;
 const BUDGET: i64 = 100;
@@ -36,16 +40,18 @@ struct Trap {
     #[serde(default)] h: i64,
     #[serde(default)] px: Option<i64>,
     #[serde(default)] py: Option<i64>,
+    /// Removed between rounds: the trap's slot stays, so later traps keep their piece numbers.
+    #[serde(default)] gone: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
 struct Defence { core: Option<[i64; 2]>, traps: Vec<Trap> }
 
 #[derive(Clone, Copy, PartialEq, Default)]
-enum Phase { #[default] Defend, Recon, Attack, Done }
+enum Phase { #[default] Defend, Revise, Recon, Attack, Done }
 impl Phase {
     fn name(self) -> &'static str {
-        match self { Phase::Defend => "defend", Phase::Recon => "recon", Phase::Attack => "attack", Phase::Done => "done" }
+        match self { Phase::Defend => "defend", Phase::Revise => "revise", Phase::Recon => "recon", Phase::Attack => "attack", Phase::Done => "done" }
     }
 }
 
@@ -60,8 +66,14 @@ struct Match {
     strike: Vec<Drone>,
     /// Per piece, the wall stretches the attacker has mapped so far.
     seen: [u32; MAPPED],
-    /// The attacker's map when the attack was committed, for the debrief.
+    /// The attacker's map when the final attack was committed, for the debrief.
     scouted: [u32; MAPPED],
+    /// The round being played (1 to ROUNDS), and every finished round: its recon flights, strike team and result.
+    round: usize,
+    past: Vec<Value>,
+    /// Traps the attacker saw in an earlier round, as they were then: (piece, round, parts). The defender may have
+    /// changed them since; the attacker keeps them until a drone sees that trap again.
+    last_seen: Vec<(usize, usize, Value)>,
 }
 
 struct Seat { token: String, tx: Option<UnboundedSender<String>> }
@@ -165,7 +177,7 @@ fn broadcast_state(r: &Room) {
         let name = ["defender", "attacker"][seat];
         let v = json!({"t": "state", "seat": name, "phase": r.m.phase.name(), "level": r.m.level,
                        "online": r.seats.iter().map(|s| s.as_ref().is_some_and(|s| s.tx.is_some())).collect::<Vec<_>>(),
-                       "reconUsed": r.m.recon.len(), "addrs": r.addrs});
+                       "reconUsed": r.m.recon.len(), "round": r.m.round, "addrs": r.addrs});
         send(r, seat, &v);
     }
 }
@@ -173,12 +185,13 @@ fn broadcast_state(r: &Room) {
 fn catch_up(r: &Room, seat: usize) {
     let m = &r.m;
     if seat == 0 { if let Some(d) = &m.defence { send(r, 0, &json!({"t": "mine", "defence": d})); } }
+    if seat == 0 && m.phase == Phase::Revise { send(r, 0, &json!({"t": "mine", "defence": m.defence})); }
     if seat == 1 && m.phase != Phase::Defend { send(r, 1, &known_msg(m)); }
     if m.phase == Phase::Done { send(r, seat, &reveal_msg(m, true)); }
 }
 
 fn fresh(level: usize) -> Match {
-    let mut m = Match { level, ..Match::default() };
+    let mut m = Match { level, round: 1, ..Match::default() };
     let mut s = Sim::new();
     s.load(level, u32::MAX);
     m.seen = s.seen;
@@ -204,8 +217,10 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
         ("recon", 1, Phase::Recon) => {
             let d: Drone = serde_json::from_value(v["drone"].clone()).map_err(|_| "That drone couldn't be read.")?;
             if d.k != RECON_KIND || d.route.is_empty() { return Err("A recon drone needs a route.".into()); }
-            let msg = recon_run(m, d);
-            if m.recon.len() >= RECON { m.phase = Phase::Attack; }
+            let (msg, _) = fly(m, vec![d.clone()]);
+            m.recon.push(d);
+            if m.recon.len() >= RECON + 1 - m.round { m.phase = Phase::Attack; }
+            let msg = with_known(msg, m);
             send(r, 1, &msg);
         }
         ("endRecon", 1, Phase::Recon) => { m.phase = Phase::Attack; }
@@ -214,12 +229,56 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
             let cost: i64 = strike.iter().map(|d| sim::KINDS.get(d.k).map_or(1000, |p| p.cost)).sum();
             if strike.is_empty() || strike.len() > MAX_OBJ || cost > BUDGET { return Err("The strike team is empty or over budget.".into()); }
             if strike.iter().any(|d| d.k == RECON_KIND || d.route.is_empty()) { return Err("Every strike drone needs a route.".into()); }
-            m.strike = strike;
-            m.scouted = m.seen;
-            m.phase = Phase::Done;
-            let msg = reveal_msg(m, false);
-            send(r, 0, &msg);
-            send(r, 1, &msg);
+            // Fly the strike team here too: its result decides whether there is another round, and what it saw
+            // joins the attacker's map.
+            let before = m.seen;
+            let (msg, won) = fly(m, strike.clone());
+            m.past.push(json!({"recon": m.recon, "strike": strike, "won": won, "defence": m.defence}));
+            m.strike = strike.clone();
+            if won || m.round >= ROUNDS {
+                // The match is over: reveal everything to both players, who play the last attack themselves.
+                m.scouted = before;
+                m.phase = Phase::Done;
+                let msg = reveal_msg(m, false);
+                send(r, 0, &msg);
+                send(r, 1, &msg);
+            } else {
+                // Another round. The attacker watches the failed attack as a replay of what its drones saw;
+                // the defender, who knows everything, plays it out locally.
+                // The round is over: traps seen in it become last-seen snapshots in their current positions.
+                let round = m.round;
+                let s = world(m);
+                for k in levels::LEVELS[m.level].len()..MAPPED {
+                    if m.seen[k] == 0 { continue; }
+                    let mut rows = vec![];
+                    parts(k, &s.pieces[k], if s.pieces[k].kind == PieceKind::Wall { m.seen[k] } else { 1 }, &mut rows);
+                    m.last_seen.retain(|(j, _, _)| *j != k);
+                    m.last_seen.push((k, round, json!(rows)));
+                    m.seen[k] = 0;
+                }
+                m.round += 1;
+                m.recon.clear();
+                m.phase = Phase::Revise;
+                let msg = with_known(msg, m);
+                send(r, 1, &msg);
+                send(r, 0, &json!({"t": "strike", "list": strike, "round": round}));
+            }
+        }
+        ("revise", 0, Phase::Revise) => {
+            let d: Defence = serde_json::from_value(v["defence"].clone()).map_err(|_| "Those changes couldn't be read.")?;
+            let old = m.defence.clone().ok_or("No defence to change.")?;
+            if d.core != old.core { return Err("The core stays where it is.".into()); }
+            if d.traps.len() < old.traps.len() { return Err("A removed trap keeps its slot.".into()); }
+            let same = |a: &Trap, b: &Trap| (&a.t, a.x, a.y, a.w, a.h, a.px, a.py) == (&b.t, b.x, b.y, b.w, b.h, b.px, b.py);
+            let changed = d.traps.iter().enumerate().filter(|(i, t)| match old.traps.get(*i) {
+                None => !t.gone,
+                Some(o) => t.gone != o.gone || (!t.gone && !same(t, o)),
+            }).count();
+            if changed > CHANGES { return Err(format!("Only {CHANGES} changes are allowed between rounds.")); }
+            check_defence(m.level, &d)?;
+            m.defence = Some(d);
+            m.phase = Phase::Recon;
+            send(r, 1, &known_msg(&r.m));
         }
         ("newMatch", _, Phase::Done) => { let level = m.level; *m = fresh(level); }
         _ => return Err("That isn't possible right now.".into()),
@@ -233,6 +292,7 @@ fn defence_pieces(level: usize, d: &Defence) -> Vec<(usize, Piece)> {
     if let Some([x, y]) = d.core { out.push((0, Piece { kind: PieceKind::Core, x, y, w: 0, h: 0, a: 110, b: 0, up: true })); }
     let mut i = levels::LEVELS[level].len();
     for t in &d.traps {
+        if t.gone { i += if t.t == "door" && t.px.is_some() { 2 } else { 1 }; continue; }
         match t.t.as_str() {
             "sentry" => { out.push((i, Piece { kind: PieceKind::Sentry, x: t.x, y: t.y, w: 0, h: 0, a: 190, b: 10, up: true })); i += 1; }
             "floor" => { out.push((i, Piece { kind: PieceKind::Floor, x: t.x, y: t.y, w: t.w, h: t.h, a: 3, b: 0, up: true })); i += 1; }
@@ -258,6 +318,7 @@ fn built_in_value(level: usize) -> i64 {
     }).sum()
 }
 fn trap_cost(t: &Trap) -> i64 {
+    if t.gone { return 0; }
     match t.t.as_str() { "sentry" => 30, "door" => 25, "floor" => 5 + (t.w * t.h + 2499) / 2500, _ => 1000 }
 }
 /// Budget, room for the pieces, and everything inside the field. (The page also checks the core can be reached.)
@@ -307,10 +368,11 @@ fn known_msg(m: &Match) -> Value {
     let mut base = Sim::new();
     base.load(m.level, u32::MAX);
     json!({"t": "known", "level": m.level, "parts": known_parts(&s, &m.seen), "seg": m.seen.to_vec(), "known": known_bits(&m.seen),
-           "base": base.known, "runs": m.runs, "recon": m.recon})
+           "base": base.known, "runs": m.runs, "recon": m.recon, "round": m.round,
+           "ghosts": m.last_seen.iter().filter(|(k, _, _)| m.seen[*k] == 0).map(|(k, r, p)| json!([k, r, p])).collect::<Vec<_>>()})
 }
 fn reveal_msg(m: &Match, played: bool) -> Value {
-    json!({"t": "reveal", "level": m.level, "defence": m.defence, "recon": m.recon, "strike": m.strike,
+    json!({"t": "reveal", "level": m.level, "defence": m.defence, "round": m.round, "past": m.past, "strike": m.strike,
            "scouted": m.scouted.to_vec(), "played": played})
 }
 
@@ -319,22 +381,30 @@ fn obj_row(s: &Sim, i: usize) -> Value {
     json!([o.x * 10 / ONE, o.y * 10 / ONE, o.energy, o.state as i32, o.lx * 1000 / ONE, o.ly * 1000 / ONE, o.battery])
 }
 
-/// Fly one recon drone through the real building. The attacker gets a frame every 2 ticks with the
-/// drone, the pieces seen so far (in their current state, only when they change) and jammed sentries.
-fn recon_run(m: &mut Match, d: Drone) -> Value {
+/// Fly drones through the real building: a recon drone, or a strike team. The attacker gets a frame every 2 ticks
+/// with the drones, the pieces seen so far (in their current state, only when they change) and jammed sentries.
+/// What they saw joins the attacker's map. Returns the message for the attacker and whether the core was reached.
+fn fly(m: &mut Match, list: Vec<Drone>) -> (Value, bool) {
     let mut s = world(m);
-    s.add_walker(d.k, d.x, d.t * 6, if d.r == 1 { Blocked::Skip } else { Blocked::Stop });
-    for [x, y, w] in &d.route { s.waypoint(*x, *y, (*w as u32) * 6); }
-    let (mut frames, mut path, mut last_parts) = (vec![], vec![], Value::Null);
+    for d in &list {
+        s.add_walker(d.k, d.x, d.t * 6, if d.r == 1 { Blocked::Skip } else { Blocked::Stop });
+        for [x, y, w] in &d.route { s.waypoint(*x, *y, (*w as u32) * 6); }
+    }
+    let n = list.len();
+    let (mut frames, mut paths, mut last_parts) = (vec![], vec![vec![]; n], Value::Null);
+    let mut won = false;
     loop {
         s.step();
+        won |= s.won;
         let mut seen = m.seen;
         for (a, b) in seen.iter_mut().zip(s.seen) { *a |= b; }
-        if (s.tick.is_multiple_of(4) || s.done) && s.objs[0].state as i32 != 0 { path.push(json!([s.objs[0].x * 10 / ONE, s.objs[0].y * 10 / ONE])); }
+        if s.tick.is_multiple_of(4) || s.done {
+            for (i, p) in paths.iter_mut().enumerate() { if s.objs[i].state as i32 != 0 { p.push(json!([s.objs[i].x * 10 / ONE, s.objs[i].y * 10 / ONE])); } }
+        }
         if s.tick.is_multiple_of(2) || s.done {
             let now = json!(known_parts(&s, &seen));
             let jam: Vec<Value> = (0..MAPPED).filter(|&k| s.jam[k] > 0 && seen[k] != 0).map(|k| json!([k, s.jam[k]])).collect();
-            let mut f = json!({"t": s.tick, "o": [obj_row(&s, 0)], "k": known_bits(&seen), "j": jam});
+            let mut f = json!({"t": s.tick, "o": (0..n).map(|i| obj_row(&s, i)).collect::<Vec<_>>(), "k": known_bits(&seen), "j": jam});
             if now != last_parts { f["p"] = now.clone(); last_parts = now; }
             frames.push(f);
         }
@@ -345,8 +415,10 @@ fn recon_run(m: &mut Match, d: Drone) -> Value {
     // Facts the story needs about pieces the events mention, but only ones the attacker has seen.
     let pc = known_parts(&s, &m.seen);
     // bits: pieces this flight saw, so the copy prints darker where several flights overlapped.
-    let run = json!({"list": [d.clone()], "path": [path], "ev": ev, "end": [obj_row(&s, 0)], "pc": pc, "bits": s.known});
-    m.recon.push(d);
+    let run = json!({"list": list, "path": paths, "ev": ev, "end": (0..n).map(|i| obj_row(&s, i)).collect::<Vec<_>>(),
+                     "pc": pc, "bits": s.known, "round": m.round, "won": won});
     m.runs.push(run.clone());
-    json!({"t": "run", "frames": frames, "run": run, "known": known_msg(m)})
+    (json!({"t": "run", "frames": frames, "run": run}), won)
 }
+/// Attach the attacker's updated map, so the replay ends on it.
+fn with_known(mut msg: Value, m: &Match) -> Value { msg["known"] = known_msg(m); msg }
