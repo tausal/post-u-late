@@ -74,13 +74,18 @@ p{margin:0 0 10px;max-width:60ch}
 {
 const WASM="@@WASM@@";
 const $=i=>document.getElementById(i);
-const LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing"];
+const LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing","Covered market","Municipal archive","Old bathhouse","Cinema 17","Bus depot"];
 // Room names, drawn on the blueprint only. Positions are in chart units.
 const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
  [["Bath",177,215],["Sleep",545,300],["Kitchen",245,670],["Living",630,745]],
  [["Bed 1",225,190],["Bed 2",620,260],["Bath",165,595],["Hall",515,552],["Kitchen",865,855],["Lounge",490,935]],
  [["Dining",498,246],["West",165,669],["East",830,495],["Foyer",505,960]],
- [["201",165,320],["202",825,160],["203",170,720],["204",820,560],["Hall",500,450],["Lobby",225,990]]];
+ [["201",165,320],["202",825,160],["203",170,720],["204",820,560],["Hall",500,450],["Lobby",225,990]],
+ [["Stalls",470,400],["Arcade",480,690],["Loading",780,720]],
+ [["Records",140,115],["Stacks",520,250],["Intake",855,720]],
+ [["Gallery",500,155],["Bath",820,390],["Vestibule",480,985]],
+ [["Screen 1",260,395],["Screen 2",735,395],["Foyer",470,980]],
+ [["Office",120,160],["Service",475,685],["Bay 3",850,700]]];
 // These mirror KINDS in sim/src/lib.rs, for display only (w weight, v walking speed in tenths per tick, e heat,
 // s sensor range). The simulation has its own copy.
 const K=[
@@ -112,6 +117,10 @@ const TRAPS={
  floor:{n:"Weak floor",c:6,from:1,d:"Holds 3 in total: every drone on it counts, so a breacher or anchor falls through, and so do two light drones together. Costs 5 plus 1 for every 50 × 50 of area. Drag to draw it."},
  door:{n:"Door trap",c:25,d:"A door left open in a doorway, and a plate that slams it shut. Drag across a doorway for the door, then tap where its plate goes."}};
 const DEF_BUDGET=100;
+// A building's own hazards come out of the defence budget, at the prices a defender pays for them, so a building
+// that arrives fortified doesn't hand its defender extra points. Breakable walls are free: they help the attacker.
+const LEVEL_VALUE=[];
+const defBudget=()=>DEF_BUDGET-(LEVEL_VALUE[S.level]||0);
 // Defender editing state (not saved): current tool, selected trap, a door still waiting for its plate.
 let tool="sentry",pick=-1,pendingDoor=-1,canReach=true;
 // Per level: how many pieces the building itself uses, and where its core starts.
@@ -337,7 +346,7 @@ const draw=()=>{
  if(defending){const d=M().defence;C.save();C.setLineDash([8,8]);C.lineWidth=4;C.strokeStyle=P.sun;
   if(pick>=0&&d.traps[pick]){const[xx,xy]=xAt(d.traps[pick]);C.save();C.setLineDash([]);C.fillStyle=P.red;C.beginPath();C.arc(xx,xy,28,0,7);C.fill();cross(xx,xy,11,P.paper,6);C.restore();const b=trapBox(d.traps[pick]);C.strokeRect(b.x-10,b.y-10,b.w+20,b.h+20);if(d.traps[pick].px!=null)C.strokeRect(d.traps[pick].px-80,d.traps[pick].py-55,160,110)}
   if(drag&&drag.place&&tool!=="sentry"){const x=Math.min(drag.x0,drag.x1),y=Math.min(drag.y0,drag.y1),w=Math.abs(drag.x1-drag.x0),h=Math.abs(drag.y1-drag.y0);C.strokeRect(x,y,w,h);
-   if(tool==="floor"&&w>=40&&h>=40){const c=floorCost(w,h);text(`costs ${c}`+(c>DEF_BUDGET-spent()?": too much":""),x+w/2,y-24,c>DEF_BUDGET-spent()?P.red:P.sun,20,1)}}
+   if(tool==="floor"&&w>=40&&h>=40){const c=floorCost(w,h);text(`costs ${c}`+(c>defBudget()-spent()?": too much":""),x+w/2,y-24,c>defBudget()-spent()?P.red:P.sun,20,1)}}
   const[cx0,cy0]=coreAt();C.setLineDash([3,7]);C.beginPath();C.arc(cx0,cy0,58,0,7);C.stroke();C.restore();
   if(pendingDoor>=0){const t=d.traps[pendingDoor];if(t)text("now tap where its plate goes",t.x+t.w/2,t.y-30,P.sun,20,1)}
   if(!canReach){C.save();C.fillStyle=P.paper;C.globalAlpha=.94;C.fillRect(150,520,700,90);C.globalAlpha=1;C.strokeStyle=P.red;C.lineWidth=3;C.strokeRect(150,520,700,90);C.restore();text("NO WAY TO THE CORE",500,550,P.red,30);text("Open a route before you commit",500,588,P.line,20,1)}}
@@ -405,12 +414,12 @@ const tally=ps=>{const by={};for(const p of ps){const k=p.k===1?(p.a?"breakable 
  return Object.entries(by).map(([k,c])=>plural(c,k)).join(", ")};
 // The hazards that came with the building (the defender doesn't pay for these).
 const builtIn=()=>{const gates=new Set(levelPieces.filter(p=>p.k===3).map(p=>p.b)),own=levelPieces.filter(p=>p.i<LEVEL_N[S.level]&&(p.k===2||p.k===3||p.k===5||(p.k===1&&(p.a>0||gates.has(p.i)))));
- return own.length?`This building already has its own hazards: ${tally(own)}. They came with the building and cost nothing.`:"This building has no hazards of its own: every trap is yours to place."};
+ return own.length?`This building already has its own hazards: ${tally(own)}. `+(LEVEL_VALUE[S.level]?`They count against your budget at the prices you'd pay for them: ${LEVEL_VALUE[S.level]} of the ${DEF_BUDGET}, which leaves you ${defBudget()}. Breakable walls are free, because they help the attacker.`:"They're free, because breakable walls help the attacker."):"This building has no hazards of its own: every trap is yours to place."};
 // "sentry" -> "sentries", "wall" -> "walls".
 const plural=(c,k)=>c>1?`${c} ${/[^aeiou]y$/.test(k)?k.slice(0,-1)+"ie":k}s`:`1 ${k}`;
 const NAMES={1:"wall",2:"weak floor",3:"plate",5:"sentry",6:"heat core"};
 const story=()=>{const m=M(),n=m.recon.length,pc=last?Object.fromEntries(last.pc.map(p=>[p.i,p])):{};
- if(m.phase==="defend")return`<h2>Defender</h2><p>Only you see this. Choose the room the heat core sits in and spend ${DEF_BUDGET} on traps. The building's walls stay as they are. The attacker will see only the outer walls and has to find everything else with drones.</p><p>${builtIn()} Anything you place is labelled TRAP.</p><p>${canReach?"Some drone can still reach the core, so this defence can be committed.":"<b>No drone can reach the core.</b> Move it, or remove a trap, so there is a way in."} When you commit, pass the device to the attacker.</p>`;
+ if(m.phase==="defend")return`<h2>Defender</h2><p>Only you see this. Choose the room the heat core sits in and spend ${defBudget()} on traps. The building's walls stay as they are. The attacker will see only the outer walls and has to find everything else with drones.</p><p>${builtIn()} Anything you place is labelled TRAP.</p><p>${canReach?"Some drone can still reach the core, so this defence can be committed.":"<b>No drone can reach the core.</b> Move it, or remove a trap, so there is a way in."} When you commit, pass the device to the attacker.</p>`;
  if(m.phase==="recon"&&!n)return`<h2>Recon</h2><p><b>The defence is locked in. Attacker, it's your turn.</b></p><p><b>Get any strike drone to the heat core to win.</b> Anything marked TRAP was placed by the defender; other hazards came with the building.</p><p>Somewhere inside is the heat core. You only know the outer walls. You have ${RECON} recon drones: send them in one at a time, and the blueprint fills in with whatever their cameras see. Each camera looks where its drone is heading, and a drone that hovers at a point pans all the way round. The battery lasts 12 seconds, so choose where to look.</p><p>When recon is over, you commit one attack plan. It plays out with no further changes, so anything your recon missed can cost you the attack.</p>`;
  if(m.phase==="recon"||(m.phase==="attack"&&last)){
   const mapped=last?last.ev.filter(e=>e.e===1).length:0;
@@ -442,8 +451,8 @@ const ui=()=>{if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}
  $("reset").style.display=recon?"":"none";$("reset").disabled=!!run||awaiting;$("level").disabled=!!run||NET;if(awaiting)$("go").disabled=true;
  $("out").innerHTML=run?"":story()};
 // The defender's panel: budget, trap tools, placed traps, and the selected trap.
-const uiDefend=()=>{const df=M().defence,left=DEF_BUDGET-spent(),t=df.traps[pick];
- $("budget").textContent=`Defence: ${left} of ${DEF_BUDGET} left`;$("add").style.display="";
+const uiDefend=()=>{const df=M().defence,left=defBudget()-spent(),t=df.traps[pick];
+ $("budget").textContent=`Defence: ${left} of ${defBudget()} left`;$("add").style.display="";
  $("add").innerHTML=Object.entries(TRAPS).map(([k,v])=>`<button data-tool="${k}" aria-pressed="${tool===k}" ${v.c>left||slotsLeft()<(k==="door"?2:1)?"disabled":""}><span>${v.n}</span><span>${v.from?"from "+v.c:v.c}</span></button>`).join("");
  $("mineh").textContent="Your traps";
  $("mine").innerHTML=df.traps.map((q,i)=>`<button class="chip" data-pick="${i}" aria-pressed="${i===pick}">${TRAPS[q.t].n} · ${trapCost(q)}${q.t==="door"&&q.px==null?" (needs plate)":""}</button>`).join("")||"No traps yet.";
@@ -480,7 +489,7 @@ const note=t=>{$("status").textContent=t};
 let armed="";
 const planSig=()=>JSON.stringify(M().phase==="defend"?M().defence:M().strike);
 const spare=()=>{const m=M();
- if(m.phase==="defend"){const left=DEF_BUDGET-spent(),c=Math.min(...Object.values(TRAPS).map(t=>t.c));return left>=c&&slotsLeft()>=1?{left,of:DEF_BUDGET,what:"trap"}:null}
+ if(m.phase==="defend"){const left=defBudget()-spent(),c=Math.min(...Object.values(TRAPS).map(t=>t.c));return left>=c&&slotsLeft()>=1?{left,of:defBudget(),what:"trap"}:null}
  if(m.phase==="attack"){const left=100-m.strike.reduce((a,o)=>a+K[o.k].c,0),c=Math.min(...K.filter((_,i)=>i!==RK).map(k=>k.c));return left>=c&&m.strike.length<6?{left,of:100,what:"drone"}:null}
  return null};
 // True when the press should only remind; then it says how much is left.
@@ -505,7 +514,7 @@ const grabDefence=([x,y])=>{const df=M().defence;if(near(coreAt(),[x,y],reachOf(
   if(onPlate||inBox(trapBox(t),x,y,20))return{mv:k,part:onPlate?"plate":"body",i:S.sel,x0:x,y0:y,o:{...t},moved:0}}
  return{place:1,draw:tool!=="sentry",i:S.sel,x0:x,y0:y,x1:x,y1:y}};
 const removeTrap=k=>{const t=M().defence.traps.splice(k,1)[0];if(pendingDoor===k)pendingDoor=-1;else if(pendingDoor>k)pendingDoor--;pick=-1;
- note(`${TRAPS[t.t].n} removed: ${trapCost(t)} back, ${DEF_BUDGET-spent()} left.`)};
+ note(`${TRAPS[t.t].n} removed: ${trapCost(t)} back, ${defBudget()-spent()} left.`)};
 const refreshLevel=()=>{setup(0,[]);levelPieces=pieces(0);canReach=reachable()};
 const moveDefence=(x,y)=>{if(drag.core){M().defence.core=[cx(x),Math.round(Math.max(30,Math.min(streetY-30,y)))];refreshLevel();draw()}
  else if(drag.mv!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;drag.x1=x;drag.y1=y;
@@ -513,8 +522,8 @@ const moveDefence=(x,y)=>{if(drag.core){M().defence.core=[cx(x),Math.round(Math.
   if(drag.part==="plate"){t.px=o.px+dx;t.py=o.py+dy}else{t.x=o.x+dx;t.y=o.y+dy}refreshLevel();draw()}
  else if(drag.place){drag.x1=x;drag.y1=y;draw()}};
 const dropDefence=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"Heat core moved, but no drone can reach it there.");ui();draw();save();return}
- const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=DEF_BUDGET-spent();
- const placed=n=>{pick=df.traps.length-1;note(`${n} placed: ${DEF_BUDGET-spent()} left. Drag it to move it; tap its red × to remove it.`)};
+ const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=defBudget()-spent();
+ const placed=n=>{pick=df.traps.length-1;note(`${n} placed: ${defBudget()-spent()} left. Drag it to move it; tap its red × to remove it.`)};
  if(d.remove!==undefined)removeTrap(d.remove);
  else if(d.plate){const t=df.traps[pendingDoor];if(t){t.px=cx(d.x0);t.py=cy(Math.min(d.y0,streetY-50));note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}
  else if(d.mv!==undefined){const t=df.traps[d.mv],n=TRAPS[t.t].n;
@@ -665,8 +674,11 @@ const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}:
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}
+ // The first five buildings keep their places; saves from before the five new arenas just gain them.
+ if(!NET&&Array.isArray(s?.m)&&s.m.length===5)s.m.push(...LV.slice(5).map(fresh));
  // Measure each building: how many pieces it uses and where its core starts.
- S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y]});
+ S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
+  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0)});
  try{mode=+(localStorage.getItem("pul-mode")||0)%3}catch{}$("mode").textContent=MODES[mode];
  S=ok(s)&&!NET?s:start();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
 window.claude?.hot?.snapshot?.(()=>S);

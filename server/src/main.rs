@@ -250,12 +250,19 @@ fn defence_pieces(level: usize, d: &Defence) -> Vec<(usize, Piece)> {
     }
     out
 }
+/// What a building's own hazards would cost a defender (as the page counts it). It comes out of the defence budget.
+/// Breakable walls are free: they help the attacker.
+fn built_in_value(level: usize) -> i64 {
+    levels::LEVELS[level].iter().map(|p| match p.kind {
+        PieceKind::Sentry => 30, PieceKind::Plate => 25, PieceKind::Floor => 5 + (p.w * p.h + 2499) / 2500, _ => 0,
+    }).sum()
+}
 fn trap_cost(t: &Trap) -> i64 {
     match t.t.as_str() { "sentry" => 30, "door" => 25, "floor" => 5 + (t.w * t.h + 2499) / 2500, _ => 1000 }
 }
 /// Budget, room for the pieces, and everything inside the field. (The page also checks the core can be reached.)
 fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
-    if d.traps.iter().map(trap_cost).sum::<i64>() > BUDGET { return Err("That defence is over budget.".into()); }
+    if d.traps.iter().map(trap_cost).sum::<i64>() > BUDGET - built_in_value(level) { return Err("That defence is over budget.".into()); }
     let pieces = defence_pieces(level, d);
     if pieces.iter().any(|(i, _)| *i >= MAPPED) { return Err("Too many traps for this building.".into()); }
     let inside = |p: &Piece| p.x >= 0 && p.y >= 0 && p.x + p.w <= 1000 && p.y + p.h <= 1200 && p.w <= 1000 && p.h <= 1200;
