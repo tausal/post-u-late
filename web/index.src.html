@@ -25,7 +25,7 @@ canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;
 </style>
 <main>
 <header><h1>Blind launch<small>Recon with three drones, then commit one attack</small></h1><select id="level" aria-label="Environment"></select></header>
-<section id="field"><canvas id="c" width="1000" height="1200" aria-label="The apartment blueprint. Only the outer walls and what your drones have seen are drawn. Draw on it to plan the selected agent's route."></canvas></section>
+<section id="field"><canvas id="c" width="1000" height="1200" aria-label="The apartment blueprint. Only the outer walls and what your drones have seen are drawn. Draw on it to plan the selected agent's route."></canvas><p id="status" class="status" aria-live="polite"></p></section>
 <section id="out" aria-live="polite"></section>
 <style>
 h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;letter-spacing:.16em;color:var(--muted)}
@@ -41,6 +41,7 @@ h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;lette
 p{margin:0 0 10px;max-width:60ch}
 #edit>p{font-style:italic;color:var(--muted)}
 #edit>p.hint{font-style:normal;font-size:14px}
+.status{min-height:1.5em;margin:8px 0 0;font-size:14px;font-weight:600;color:var(--sun);text-align:center}
 .rule{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .rule span{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);min-width:74px}
 .rule button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:var(--ink)}
@@ -216,7 +217,8 @@ const clock=(o,ink)=>{const[x,y]=clockAt(o),f=o.t/200;C.save();
 // A planned route: white line from the street through numbered points; waits written beside them.
 const route=(o,sel)=>{const p=[[o.x,BASE],...o.route];C.save();C.lineJoin="round";path(p);C.strokeStyle=P.line;C.globalAlpha=sel?1:.45;C.lineWidth=sel?4:2;C.stroke();C.restore();
  o.route.forEach(([x,y,w],j)=>{if(!sel){C.fillStyle=P.line;C.globalAlpha=.6;C.beginPath();C.arc(x,y,5,0,7);C.fill();C.globalAlpha=1;return}
-  C.beginPath();C.arc(x,y,15,0,7);C.fillStyle=P.bg;C.fill();C.strokeStyle=w?P.sun:P.line;C.lineWidth=3;C.stroke();
+  const gone=drag&&drag.wp===j&&drag.del;C.beginPath();C.arc(x,y,gone?20:15,0,7);C.fillStyle=gone?P.red:P.bg;C.fill();C.strokeStyle=gone?P.red:w?P.sun:P.line;C.lineWidth=3;C.stroke();
+  if(gone)text("release to remove",x,y-34,P.red,18,1);
   C.font="700 16px Archivo,sans-serif";C.fillStyle=P.line;C.textAlign="center";C.textBaseline="middle";C.fillText(j+1,x,y+1);
   if(w)text("waits "+secs(w),x,y-30,P.sun,18,1)})};
 const draw=()=>{
@@ -262,7 +264,7 @@ const draw=()=>{
   C.font="italic 600 22px Archivo,sans-serif";if("letterSpacing"in C)C.letterSpacing="0px";C.fillText("Send a drone in to see what's inside",500,545);C.restore()}
  // Defender's view: the selected trap, what is being placed, the core handle, and whether the core is still reachable.
  if(defending){const d=M().defence;C.save();C.setLineDash([8,8]);C.lineWidth=4;C.strokeStyle=P.sun;
-  if(pick>=0&&d.traps[pick]){const b=trapBox(d.traps[pick]);C.strokeRect(b.x-10,b.y-10,b.w+20,b.h+20);if(d.traps[pick].px!=null)C.strokeRect(d.traps[pick].px-80,d.traps[pick].py-55,160,110)}
+  if(pick>=0&&d.traps[pick]){const[xx,xy]=xAt(d.traps[pick]);C.save();C.setLineDash([]);C.fillStyle=P.red;C.beginPath();C.arc(xx,xy,28,0,7);C.fill();cross(xx,xy,11,P.paper,6);C.restore();const b=trapBox(d.traps[pick]);C.strokeRect(b.x-10,b.y-10,b.w+20,b.h+20);if(d.traps[pick].px!=null)C.strokeRect(d.traps[pick].px-80,d.traps[pick].py-55,160,110)}
   if(drag&&drag.place&&tool!=="sentry"){const x=Math.min(drag.x0,drag.x1),y=Math.min(drag.y0,drag.y1);C.strokeRect(x,y,Math.abs(drag.x1-drag.x0),Math.abs(drag.y1-drag.y0))}
   const[cx0,cy0]=coreAt();C.setLineDash([3,7]);C.beginPath();C.arc(cx0,cy0,58,0,7);C.stroke();C.restore();
   if(pendingDoor>=0){const t=d.traps[pendingDoor];if(t)text("now tap where its plate goes",t.x+t.w/2,t.y-30,P.sun,20,1)}
@@ -333,7 +335,7 @@ const ui=()=>{if(M().phase==="defend"){uiDefend();return}$("mineh").textContent=
  $("mine").innerHTML=l.map((o,i)=>`<button class="chip" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}</button>`).join("")||"Add drones to the strike team.";
  const o=l[S.sel];
  $("edit").innerHTML=o&&m.phase!=="done"?`<p>${K[o.k].d}</p>`+CTL.filter(c=>!recon||c[0]==="x").map(([k,n,a,b,s,f])=>`<div class="ctl"><label for="r-${k}">${n}</label><button data-d="${k},-1" aria-label="${n} down" ${busy?"disabled":""}>−</button><input type="range" id="r-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${o[k]}" ${busy?"disabled":""}><button data-d="${k},1" aria-label="${n} up" ${busy?"disabled":""}>+</button><output id="o-${k}">${f(o[k])}</output></div>`).join("")+`<div class="rule"><span>If blocked</span>${["Stop","Skip to next point"].map((n,r)=>`<button data-rule="${r}" aria-pressed="${o.r===r}" ${busy?"disabled":""}>${n}</button>`).join("")}</div>`
-  +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw on the blueprint to extend it. To take points back, drag from the last point back along the route; to delete one in the middle, drop it onto a neighbour. Tap a point to change its wait.</p>`
+  +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw in open space to extend it. Drag any point to move it; drop it onto the point next to it to remove it (it turns red first). Tap a point to change its wait.</p>`
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
  $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?"Commit attack":"New match";
@@ -346,7 +348,7 @@ const uiDefend=()=>{const df=M().defence,left=DEF_BUDGET-spent(),t=df.traps[pick
  $("add").innerHTML=Object.entries(TRAPS).map(([k,v])=>`<button data-tool="${k}" aria-pressed="${tool===k}" ${v.c>left||slotsLeft()<(k==="door"?2:1)?"disabled":""}><span>${v.n}</span><span>${v.c}</span></button>`).join("");
  $("mineh").textContent="Your traps";
  $("mine").innerHTML=df.traps.map((q,i)=>`<button class="chip" data-pick="${i}" aria-pressed="${i===pick}">${TRAPS[q.t].n}${q.t==="door"&&q.px==null?" (needs plate)":""}</button>`).join("")||"No traps yet.";
- $("edit").innerHTML=`<p>${TRAPS[tool].d}</p><p class="hint">Drag the heat core to the room you want to protect. Tap a trap on the blueprint to select it.${slotsLeft()<2?" This building has no room for more traps.":""}</p>`
+ $("edit").innerHTML=`<p>${TRAPS[tool].d}</p><p class="hint">Drag the heat core to the room you want to protect. Tap a trap to select it, drag it to move it, and tap its red × (or drag it onto the street) to take it out and get its cost back.${slotsLeft()<2?" This building has no room for more traps.":""}</p>`
   +(t?`<div class="row"><button id="rmtrap">Remove ${TRAPS[t.t].n.toLowerCase()}</button></div>`:"");
  $("go").textContent="Commit defence";$("go").disabled=!canReach||pendingDoor>=0;
  $("reset").style.display="none";$("level").disabled=false;
@@ -361,32 +363,58 @@ const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*1000/r
 const near=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1])<r;
 // How close a finger or pointer must be to grab something, in chart units (bigger on phones).
 const reachOf=()=>cv.clientWidth<480?75:45;
+// Say what the last edit did, under the blueprint.
+const note=t=>{$("status").textContent=t};
 const grab=([x,y])=>{if(run||!S||M().phase==="done")return null;if(M().phase==="defend")return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
  if(o){if(near(clockAt(o),[x,y],reach))return{clock:1,i:S.sel,y0:y,t0:o.t};
-  for(let j=o.route.length-1;j>=0;j--)if(near(o.route[j],[x,y],reach*.8))
-   // Pressing the last point continues the route from it; any other point is moved.
-   return j===o.route.length-1?{draw:1,i:S.sel,pts:[o.route[j].slice(0,2)],from:j}:{wp:j,i:S.sel,x0:x,y0:y,moved:0}}
+  // Any point, the last one included, can be dragged; drawing anywhere else extends the route.
+  for(let j=o.route.length-1;j>=0;j--)if(near(o.route[j],[x,y],reach*.8))return{wp:j,i:S.sel,x0:x,y0:y,moved:0,del:0}}
  if(y>=BASE-reach){let best=-1,bd=reach;l.forEach((q,i)=>{const d=Math.abs(q.x-x)-(i===S.sel?10:0);if(d<bd){bd=d;best=i}});if(best>=0)return{pad:1,i:best,dx:l[best].x-x}}
  return o?{draw:1,i:S.sel,pts:[[x,y]]}:null};
 let drag=null;
 // Defender: drag the core; tap a trap to select it; otherwise place with the current tool.
-const grabDefence=([x,y])=>{if(near(coreAt(),[x,y],reachOf()))return{core:1,i:S.sel};
- return pendingDoor>=0?{plate:1,i:S.sel,x0:x,y0:y}:{place:1,draw:tool!=="sentry",i:S.sel,x0:x,y0:y,x1:x,y1:y}};
+// Defender: drag the core; the red x on the selected trap removes it; tap a trap to select it, drag it to move it;
+// anywhere else places with the current tool.
+const xAt=t=>{const b=trapBox(t);return[b.x+b.w+24,b.y-24]};
+const plateBox=t=>({x:t.px-70,y:t.py-45,w:140,h:90});
+const grabDefence=([x,y])=>{const df=M().defence;if(near(coreAt(),[x,y],reachOf()))return{core:1,i:S.sel};
+ if(pick>=0&&df.traps[pick]&&near(xAt(df.traps[pick]),[x,y],reachOf()*.8))return{remove:pick,i:S.sel};
+ if(pendingDoor>=0)return{plate:1,i:S.sel,x0:x,y0:y};
+ for(let k=df.traps.length-1;k>=0;k--){const t=df.traps[k],onPlate=t.px!=null&&inBox(plateBox(t),x,y,10);
+  if(onPlate||inBox(trapBox(t),x,y,20))return{mv:k,part:onPlate?"plate":"body",i:S.sel,x0:x,y0:y,o:{...t},moved:0}}
+ return{place:1,draw:tool!=="sentry",i:S.sel,x0:x,y0:y,x1:x,y1:y}};
+const removeTrap=k=>{const t=M().defence.traps.splice(k,1)[0];if(pendingDoor===k)pendingDoor=-1;else if(pendingDoor>k)pendingDoor--;pick=-1;
+ note(`${TRAPS[t.t].n} removed: ${TRAPS[t.t].c} back, ${DEF_BUDGET-spent()} left.`)};
 const refreshLevel=()=>{setup(0,[]);levelPieces=pieces(0);canReach=reachable()};
 const moveDefence=(x,y)=>{if(drag.core){M().defence.core=[cx(x),Math.round(Math.max(30,Math.min(streetY-30,y)))];refreshLevel();draw()}
+ else if(drag.mv!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;drag.x1=x;drag.y1=y;
+  const t=M().defence.traps[drag.mv],o=drag.o,dx=Math.round(x-drag.x0),dy=Math.round(y-drag.y0);
+  if(drag.part==="plate"){t.px=o.px+dx;t.py=o.py+dy}else{t.x=o.x+dx;t.y=o.y+dy}refreshLevel();draw()}
  else if(drag.place){drag.x1=x;drag.y1=y;draw()}};
-const dropDefence=d=>{const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=DEF_BUDGET-spent();
- if(d.plate){const t=df.traps[pendingDoor];if(t){t.px=cx(d.x0);t.py=cy(Math.min(d.y0,streetY-50))}pendingDoor=-1}
- else if(d.place){const hit=df.traps.findIndex(t=>inBox(trapBox(t),d.x0,d.y0,20));
-  if(short&&hit>=0)pick=hit;
-  else if(d.y0<streetY&&TRAPS[tool].c<=left&&slotsLeft()>=(tool==="door"?2:1)){
-   if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});pick=df.traps.length-1}
+const dropDefence=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"Heat core moved, but no drone can reach it there.");ui();draw();save();return}
+ const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=DEF_BUDGET-spent();
+ const placed=n=>{pick=df.traps.length-1;note(`${n} placed: ${DEF_BUDGET-spent()} left. Drag it to move it; tap its red × to remove it.`)};
+ if(d.remove!==undefined)removeTrap(d.remove);
+ else if(d.plate){const t=df.traps[pendingDoor];if(t){t.px=cx(d.x0);t.py=cy(Math.min(d.y0,streetY-50));note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}
+ else if(d.mv!==undefined){const t=df.traps[d.mv],n=TRAPS[t.t].n;
+  if(!d.moved){pick=d.mv;note(`${n} selected. Drag it to move it; tap its red × to remove it.`)}
+  // Dragged off the building onto the street: take it out.
+  else if((d.y1??0)>=streetY){removeTrap(d.mv)}
+  else{pick=d.mv;note(d.part==="plate"?"Plate moved.":`${n} moved.`)}}
+ else if(d.place){
+  if(d.y0>=streetY)note("Traps go inside the building.");
+  else if(TRAPS[tool].c>left)note(`Not enough left for a ${TRAPS[tool].n.toLowerCase()} (${TRAPS[tool].c}).`);
+  else if(slotsLeft()<(tool==="door"?2:1))note("This building has no room for more traps.");
+  else{
+   if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});placed("Sentry")}
+   else if(tool==="sentry")note("Tap to place a sentry.");
    else if(tool==="floor"&&!short){const r={x:cx(Math.min(d.x0,x)),y:cy(Math.min(d.y0,y)),w:Math.round(Math.abs(x-d.x0)),h:Math.round(Math.abs(y-d.y0))};
-    if(r.w>=40&&r.h>=40){df.traps.push({t:"floor",...r});pick=df.traps.length-1}}
+    if(r.w>=40&&r.h>=40){df.traps.push({t:"floor",...r});placed("Weak floor")}else note("Drag a bigger area for the weak floor.")}
+   else if(short)note(tool==="floor"?"Drag to draw the weak floor.":"Drag across a doorway to place the door.");
    // A door lies along the drag's longer direction, 24 thick, so it can close a doorway.
    else if(tool==="door"&&!short){const L=Math.min(240,Math.round(Math.max(Math.abs(x-d.x0),Math.abs(y-d.y0))));if(L>=40){
     const r=Math.abs(x-d.x0)>=Math.abs(y-d.y0)?{x:cx(Math.min(d.x0,x)),y:cy(d.y0-12),w:L,h:24}:{x:cx(d.x0-12),y:cy(Math.min(d.y0,y)),w:24,h:L};
-    df.traps.push({t:"door",...r,px:null,py:null});pick=pendingDoor=df.traps.length-1}}}}
+    df.traps.push({t:"door",...r,px:null,py:null});pick=pendingDoor=df.traps.length-1;note("Door placed, open. Now tap where its plate goes.")}else note("Drag further: a door must be at least 40 long.")}}}
  refreshLevel();ui();draw();save()};
 const cx=v=>Math.round(Math.max(0,Math.min(1000,v))),cy=v=>Math.round(Math.max(0,Math.min(1200,v)));
 // A drawn stroke becomes a few waypoints: drop the points that barely bend the line until it fits.
@@ -399,30 +427,24 @@ const length=p=>p.reduce((a,q,i)=>i?a+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):
 const move=e=>{const[x,y]=at(e),o=mine()[S.sel];if(M().phase==="defend"){moveDefence(x,y);return}
  if(drag.clock)put({t:drag.t0+(drag.y0-y)/3});
  else if(drag.pad)put({x:x+drag.dx});
- else if(drag.wp!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;o.route[drag.wp]=[cx(x),cy(y),o.route[drag.wp][2]];predict();draw()}
+ else if(drag.wp!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;o.route[drag.wp]=[cx(x),cy(y),o.route[drag.wp][2]];drag.del=onNeighbour(o,drag.wp);predict();draw()}
  else if(drag.draw){
-  // Pulling back: from the end of the route, reaching the point before it takes the last point away.
-  // Keep going to take more; carry on forward to draw again from there.
-  if(drag.from>=0){const prev=drag.from>0?o.route[drag.from-1]:[o.x,BASE];
-   if(Math.hypot(x-prev[0],y-prev[1])<reachOf()*.6){o.route.pop();drag.from=o.route.length-1;drag.pts=[prev.slice(0,2)];drag.pulled=1;predict();ui();draw();return}}
   // Drawing back over the stroke still being drawn trims it to there.
   const cut=drag.pts.findIndex((q,i)=>i<drag.pts.length-6&&Math.hypot(x-q[0],y-q[1])<10);if(cut>=0){drag.pts.length=cut+1;draw();return}
-  // Starting from a route point, wait until the pointer has clearly left it before drawing anything new.
-  // Coming back to that point cancels whatever was drawn since.
-  const a=drag.pts[0];if(drag.from!==undefined&&Math.hypot(x-a[0],y-a[1])<reachOf()*.6){if(drag.pts.length>1){drag.pts.length=1;draw()}return}
   const q=drag.pts[drag.pts.length-1];if(Math.hypot(x-q[0],y-q[1])>6){drag.pts.push([x,y]);draw()}}};
 cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
 cv.addEventListener("pointermove",e=>{if(drag)move(e);else{const g=grab(at(e));cv.style.cursor=!g?"":g.clock?"ns-resize":g.draw?"crosshair":"grab"}});
 const tapWait=w=>{w[2]=WAITS[(WAITS.indexOf(w[2])+1)%WAITS.length]};
+// Is point j sitting on the point before or after it (or on the drone, for the first point)? Then releasing deletes it.
+const onNeighbour=(o,j)=>{const w=o.route[j],nb=[j>0?o.route[j-1]:[o.x,BASE],o.route[j+1]].filter(Boolean);return nb.some(n=>Math.hypot(n[0]-w[0],n[1]-w[1])<reachOf()*.6)};
 const drop=()=>{if(!drag)return;const d=drag,o=mine()[S.sel];drag=null;cv.style.cursor="";if(M().phase==="defend"){dropDefence(d);return}
- if(d.wp!==undefined&&!d.moved)tapWait(o.route[d.wp]);
+ const j=d.wp;
+ if(j!==undefined&&!d.moved){tapWait(o.route[j]);const w=o.route[j][2];note(w?`Point ${j+1} now waits ${secs(w)}.`:`Point ${j+1} no longer waits.`)}
  // A point dropped onto a neighbour (or onto the drone, for the first point) is deleted.
- if(d.wp!==undefined&&d.moved){const j=d.wp,w=o.route[j],nb=[j>0?o.route[j-1]:[o.x,BASE],o.route[j+1]].filter(Boolean);
-  if(nb.some(n=>Math.hypot(n[0]-w[0],n[1]-w[1])<reachOf()*.6))o.route.splice(j,1)}
- if(d.draw){const short=length(d.pts)<15;
-  if(short&&d.from>=0&&!d.pulled)tapWait(o.route[d.from]);
-  else{const room=MAXWP-o.route.length;let pts=short?[d.pts[0]]:simplify(d.pts,room+(d.from!==undefined?1:0));if(d.from!==undefined)pts=pts.slice(1);
-   o.route.push(...pts.slice(0,Math.max(0,room)).map(([x,y])=>[cx(x),cy(y),0]))}}
+ else if(j!==undefined){if(onNeighbour(o,j)){o.route.splice(j,1);note(`Point ${j+1} removed.`)}else note(`Point ${j+1} moved.`)}
+ if(d.draw){const room=MAXWP-o.route.length,pts=length(d.pts)<15?[d.pts[0]]:simplify(d.pts,room),add=pts.slice(0,Math.max(0,room));
+  o.route.push(...add.map(([x,y])=>[cx(x),cy(y),0]));
+  note(!room?`The route is full (${MAXWP} points). Undo or drag points together to make room.`:`Added ${add.length} point${add.length>1?"s":""}: the route now has ${o.route.length}.`)}
  if(d.wp!==undefined||d.draw){predict();ui();draw()}save()};
 cv.addEventListener("pointerup",drop);cv.addEventListener("pointercancel",drop);
 // On touch, a finger on the blueprint draws or drags instead of scrolling the page.
@@ -436,11 +458,11 @@ const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast;prev=t;const n=
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;
  if(d.tool){tool=d.tool;if(pendingDoor>=0){M().defence.traps.splice(pendingDoor,1);pendingDoor=-1}pick=-1;all()}
  else if(d.pick){pick=+d.pick;ui();draw()}
- else if(b.id==="rmtrap"){M().defence.traps.splice(pick,1);if(pendingDoor===pick)pendingDoor=-1;else if(pendingDoor>pick)pendingDoor--;pick=-1;all()}
+ else if(b.id==="rmtrap"){removeTrap(pick);all()}
  else if(d.add){mine().push({k:+d.add,x:470,t:0,r:0,route:[]});S.sel=mine().length-1;all()}
  else if(d.rule){mine()[S.sel].r=+d.rule;all()}
- else if(b.id==="undo"){mine()[S.sel].route.pop();all()}
- else if(b.id==="clear"){mine()[S.sel].route=[];all()}
+ else if(b.id==="undo"){mine()[S.sel].route.pop();note("Last point removed.");all()}
+ else if(b.id==="clear"){mine()[S.sel].route=[];note("Route cleared.");all()}
  else if(d.sel){S.sel=+d.sel;ui();if(!run)draw()}
  else if(d.d){const[k,s]=d.d.split(",");set(k,mine()[S.sel][k]+ +s)}
  else if(b.id==="rm"){mine().splice(S.sel,1);all()}
