@@ -115,7 +115,7 @@ async fn main() {
     let hub = Hub { addrs: addrs.clone(), ..Hub::default() };
     let app = Router::new().route("/", get(page)).route("/ws", get(socket)).with_state(Arc::new(Mutex::new(hub)));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port in use? set PORT to another one");
-    println!("POST-U-LATE LAN server (protocol {PROTOCOL}). Open one of these in a browser on the same network:");
+    println!("POST-U-LATE LAN server (build {}). Open one of these in a browser on the same network:", build_stamp());
     for a in &addrs { println!("  {a}"); }
     axum::serve(listener, app).await.expect("server stopped");
 }
@@ -127,6 +127,11 @@ const PAGE: &str = include_str!("../../web/index.html");
 /// Bumped whenever the page and server change what they say to each other. The page carries the same number
 /// and tells the player to reload if they differ (a tab left open across a server update).
 const PROTOCOL: u32 = 5;
+
+/// The build stamp build.sh wrote into the page (const BUILD="..."). Tabs compare theirs with it.
+fn build_stamp() -> &'static str {
+    PAGE.split_once("const BUILD=\"").and_then(|(_, rest)| rest.split_once('"')).map_or("", |(stamp, _)| stamp)
+}
 
 /// The game page, marked as served by this server so it plays over the network.
 async fn page() -> impl IntoResponse {
@@ -240,7 +245,7 @@ fn lobby_msg(h: &mut Hub) -> Value {
     h.rooms.retain(|_, r| r.empty_since.is_none_or(|t| t.elapsed().as_secs() < EMPTY_ROOM_SECS));
     let rooms: Vec<Value> = h.rooms.values().map(|r| json!({"id": r.id, "name": r.name, "level": r.m.level, "phase": r.m.phase.name(),
         "round": r.m.round, "taken": r.online()})).collect();
-    json!({"t": "lobby", "protocol": PROTOCOL, "rooms": rooms, "addrs": h.addrs})
+    json!({"t": "lobby", "protocol": PROTOCOL, "build": build_stamp(), "rooms": rooms, "addrs": h.addrs})
 }
 fn broadcast_lobby(h: &mut Hub) {
     let msg = lobby_msg(h).to_string();
@@ -432,7 +437,10 @@ fn trap_cost(t: &Trap) -> i64 {
 }
 /// Budget, room for the pieces, and everything inside the field. (The page also checks the core can be reached.)
 fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
-    if d.traps.iter().map(trap_cost).sum::<i64>() > BUDGET - built_in_value(level) { return Err("That defence is over budget.".into()); }
+    let (cost, allowed) = (d.traps.iter().map(trap_cost).sum::<i64>(), BUDGET - built_in_value(level));
+    if cost > allowed {
+        return Err(format!("That defence costs {cost}, but this building allows {allowed} (its own hazards use {} of the {BUDGET}). If your screen showed less, reload the page.", BUDGET - allowed));
+    }
     let pieces = defence_pieces(level, d);
     if pieces.iter().any(|(i, _)| *i >= MAPPED) { return Err("Too many traps for this building.".into()); }
     let inside = |p: &Piece| p.x >= 0 && p.y >= 0 && p.x + p.w <= 1000 && p.y + p.h <= 1200 && p.w <= 1000 && p.h <= 1200;

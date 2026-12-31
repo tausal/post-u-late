@@ -230,6 +230,9 @@ const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
 const NET=!!window.LAN;
 // Must match PROTOCOL in server/src/main.rs; a tab left open across a server update is told to reload.
 const PROTOCOL=5;let stale=false;
+// Stamped by build.sh from the page and simulation contents. The LAN server reads the same stamp from the page built
+// into it, so any difference in rules or code between this tab and the host shows as "reload".
+const BUILD="44a135a5ed14";
 // The room this tab is in (from the server), the room it was invited to (?room=CODE), and a room it just created.
 let room=null,invited=new URLSearchParams(location.search).get("room"),created=null;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
 // The defender edits the defence at the start (defend) and between rounds (revise: up to two changes).
@@ -788,7 +791,7 @@ const netGo=()=>{const m=M();
  else if(m.phase==="recon"){awaiting=true;wsSend({t:"recon",drone:m.scout});ui()}
  else if(m.phase==="attack")wsSend({t:"attack",strike:m.strike})};
 const onMsg=msg=>{
- if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL||(msg.build&&msg.build!==BUILD)){stale=true;seat=null;ui();return}if(!seat)ui();return}
  if(msg.t==="created"){created=msg.room;if(!seat)ui();return}
  if(stale)return;
  if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")||msg.text.includes("room is gone")){seat=null;room=null;try{sessionStorage.removeItem("pul-seat");sessionStorage.removeItem("pul-room")}catch{}}ui();return}
