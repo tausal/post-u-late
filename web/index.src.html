@@ -67,13 +67,17 @@ p{margin:0 0 10px;max-width:60ch}
 {
 const WASM="@@WASM@@";
 const $=i=>document.getElementById(i);
-const LV=["The apartment"];
+const LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing"];
 // Room names, drawn on the blueprint only. Positions are in chart units.
-const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262],["Street",500,1095]]];
+const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
+ [["Bath",177,215],["Sleep",545,300],["Kitchen",245,670],["Living",630,745]],
+ [["Bed 1",225,190],["Bed 2",620,260],["Bath",165,595],["Hall",515,552],["Kitchen",865,855],["Lounge",490,935]],
+ [["Dining",498,246],["West",165,669],["East",830,495],["Foyer",505,960]],
+ [["201",165,320],["202",825,160],["203",170,720],["204",820,560],["Hall",500,450],["Lobby",225,990]]];
 // These mirror KINDS in sim/src/lib.rs, for display only. The simulation has its own copy.
 const K=[
  {n:"Breacher",c:30,s:90,d:"Weighs 9 and moves slowly. Breaks glass and drywall by driving straight into them. Short-range sensors.",p:"M5 5H35V35H5Z"},
- {n:"Recon drone",c:0,s:320,b:720,d:"Long-range camera that looks where the drone is heading. Hovering at a point (tap it to add a wait) pans the camera all the way round. The battery lasts 12 seconds.",p:"M20 4A16 16 0 1 1 19.9 4Z"},
+ {n:"Recon drone",c:0,s:320,b:720,d:"Long-range camera that looks where the drone is heading. Hovering at a point (tap it to add a wait) pans the camera all the way round. The battery lasts 12 seconds. It can spot the core but can't take it.",p:"M20 4A16 16 0 1 1 19.9 4Z"},
  {n:"Runner",c:20,s:150,d:"Weighs 2. The fastest drone.",p:"M20 3L37 35H3Z"},
  {n:"Anchor",c:15,s:90,d:"Weighs 4 and moves slowly. Heavy enough to hold down most plates.",p:"M20 2L38 20L20 38L2 20Z"},
  {n:"Decoy",c:20,s:120,d:"Weighs 2. Runs so hot that sentries fire at it first.",p:"M20 2L25 14L38 14L28 23L32 36L20 28L8 36L12 23L2 14L15 14Z"}];
@@ -87,41 +91,55 @@ const CTL=[["x","Entry",14,986,1,v=>v],["t","Release",0,200,1,v=>(v/10).toFixed(
 const MAXWP=12,WAITS=[0,10,20,30,50];
 // Recon drones per match, and the kind they use.
 const RECON=3,RK=1;
+// Walls are mapped in 16 stretches along their length (SEGS in sim/src/lib.rs).
+const SEGS=16,FULL=(1<<SEGS)-1;
 // A match: the defender's interior is already committed (the fixed apartment for now).
 // phase "recon": up to three recon drones, one at a time. "attack": plan the strike. "done": it has played out.
 const fresh=()=>({phase:"recon",recon:[],scout:{k:RK,x:470,t:0,r:0,route:[[470,820,0],[470,680,20],[300,680,0]]},strike:[],result:null});
 const start=()=>({level:0,sel:0,m:LV.map(fresh)});
 // known: bit per piece mapped so far, over every run. flash: when each piece was first seen during the live run.
 // scouted: what recon had mapped when the attack was committed, for the debrief.
-let S,E,known=0,base=0,scouted=0,flash={},trails=[],plan=[],run=null,fast=1,last=null;
+// seg: per piece, which stretches are mapped. levelPieces: the level as built. streetY: where the street starts.
+let S,E,known=0,base=0,scouted=0,seg=[],scoutedSeg=[],levelPieces=[],streetY=1024,flash={},trails=[],plan=[],run=null,fast=1,last=null;
 const cv=$("c"),C=cv.getContext("2d");
 const i32=(p,n)=>new Int32Array(E.memory.buffer,p,n);
 const objs=(w,n)=>{const a=i32(E.objects(w),54);return Array.from({length:n},(_,i)=>({x:a[i*9]/10,y:a[i*9+1]/10,vx:a[i*9+2],vy:a[i*9+3],e:a[i*9+4],s:a[i*9+5],lx:a[i*9+6]/1000,ly:a[i*9+7]/1000,b:a[i*9+8]}))};
-const pieces=w=>{const a=i32(E.pieces(w),256);return Array.from({length:32},(_,i)=>{const [k,x,y,W,h,A,B,up]=a.slice(i*8,i*8+8);return{i,k,x,y,w:W,h,a:A,b:B,up}}).filter(p=>p.k)};
+const pieces=w=>{const a=i32(E.pieces(w),384);return Array.from({length:48},(_,i)=>{const [k,x,y,W,h,A,B,up]=a.slice(i*8,i*8+8);return{i,k,x,y,w:W,h,a:A,b:B,up}}).filter(p=>p.k)};
 const events=w=>{const n=E.event_count(w),a=i32(E.events(w),n*5);return Array.from({length:n},(_,i)=>({t:a[i*5],e:a[i*5+1],o:a[i*5+2],p:a[i*5+3],n:a[i*5+4]}))};
 const setup=(w,list,exists=0xffffffff)=>{E.load(w,S.level,exists);for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
 const save=()=>{try{localStorage.setItem("blind-launch-match",JSON.stringify(S))}catch{}};
 const M=()=>S.m[S.level];
 // The drones being planned right now: the next recon drone, or the strike team.
+// The seen stretches of a piece as rectangles. Non-wall pieces are whole or nothing.
+const parts=(p,m)=>{if(p.k!==1)return m?[{x:p.x,y:p.y,w:p.w,h:p.h}]:[];const out=[],long=p.w>=p.h,L=long?p.w:p.h;
+ for(let g=0;g<SEGS;){if(!(m>>g&1)){g++;continue}let e=g;while(e<SEGS&&m>>e&1)e++;const a=Math.round(L*g/SEGS),b=Math.round(L*e/SEGS);
+  out.push(long?{x:p.x+a,y:p.y,w:b-a,h:p.h}:{x:p.x,y:p.y+a,w:p.w,h:b-a});g=e}return out};
+const segsOf=w=>Array.from({length:32},(_,k)=>E.seen(w,k));
+// The forecast world holds only what has been mapped: each seen stretch of a wall becomes its own piece.
+const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
+ for(const p of levelPieces){const m=p.i<32?seg[p.i]:0;if(!m)continue;at[p.i]=items.length;for(const r of parts(p,m))items.push({p,r})}
+ items.slice(0,48).forEach(({p,r},n)=>E.put(w,n,p.k,r.x,r.y,r.w,r.h,p.a,p.k===3?(at[p.b]??-1):p.b,p.up?1:0));
+ for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
 const mine=()=>M().phase==="recon"?[M().scout]:M().strike;
 
 const advance=(r,n)=>{let d=0;while(n--&&!(d&1)){d=E.step(0);if(E.tick(0)%4===0||d&1)objs(0,r.list.length).forEach((q,i)=>{if(q.s)r.path[i].push([q.x,q.y])})}
  // Note pieces seen for the first time, so the live view can sketch them in.
- if(r.live){const kn=E.known(0)>>>0,fresh=kn&~known&~r.kn,now=performance.now();for(let b=0;b<32;b++)if(fresh>>>b&1)flash[b]=now;r.kn=kn}return d};
+ if(r.live){const now=performance.now();for(let k=0;k<32;k++){const m=E.seen(0,k),fresh=m&~seg[k]&~(r.seg[k]||0);if(fresh)flash[k]={t:now,m:fresh};r.seg[k]=m}}return d};
 const begin=list=>{const r={list:list.map(o=>({...o})),path:list.map(()=>[])};setup(0,r.list);return r};
 // Every past launch stays on the chart as a trail; older ones fade.
-const finish=(r,d)=>{known|=E.known(0)>>>0;trails.push({list:r.list,path:r.path});if(trails.length>6)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
+const finish=(r,d)=>{known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>seg[k]|=m);trails.push({list:r.list,path:r.path});if(trails.length>6)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
 // The map and trails are rebuilt by replaying past runs: same inputs, same result.
-const recall=()=>{E.load(0,S.level,0);known=base=E.known(0)>>>0;flash={};trails=[];last=null;
+const recall=()=>{E.load(0,S.level,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
+ setup(0,[]);levelPieces=pieces(0);streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;
  for(const o of M().recon){const r=begin([o]);finish(r,advance(r,9999))}
- scouted=known;if(M().phase==="done"){const r=begin(M().strike);finish(r,advance(r,9999))}};
+ scouted=known;scoutedSeg=seg.slice();if(M().phase==="done"){const r=begin(M().strike);finish(r,advance(r,9999))}};
 
 // plan.end: how each forecast ends, so a flat battery can be marked where it happens.
-const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setup(1,l,known);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s)};
+const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s)};
 
 // Blueprint sheet: blue with a drafting grid, the street band darker. Drawn once.
 const sheet=document.createElement("canvas");sheet.width=1000;sheet.height=1200;
-{const g=sheet.getContext("2d");g.fillStyle=P.bg;g.fillRect(0,0,1000,1200);g.fillStyle=P.street;g.fillRect(0,1024,1000,176);
+{const g=sheet.getContext("2d");g.fillStyle=P.bg;g.fillRect(0,0,1000,1200);
  for(let x=0;x<=1000;x+=50){g.fillStyle=x%250?P.grid:P.gridB;g.fillRect(x-1,0,2,1200)}
  for(let y=0;y<=1200;y+=50){g.fillStyle=y%250?P.grid:P.gridB;g.fillRect(0,y-1,1000,2)}}
 // Grid references along the margins and room names, in faint drafting letters.
@@ -131,7 +149,8 @@ const refs=()=>{C.font="600 18px Archivo,sans-serif";C.fillStyle=P.ref;C.textAli
  const ls="letterSpacing"in C;C.font="700 22px Archivo,sans-serif";if(ls)C.letterSpacing="5px";
  // A room's name appears once a drone has been near it.
  const went=[...trails.map(t=>t.path),...(run?[run.path]:[])].flat();
- for(const[n,x,y]of ROOMS[S.level]||[])if(n==="Street"||went.some(p=>p.some(([a,b])=>Math.abs(a-x)<170&&Math.abs(b-y)<170)))C.fillText(n.toUpperCase(),x,y);if(ls)C.letterSpacing="0px"};
+ C.fillText("STREET",500,streetY+24);
+ for(const[n,x,y]of ROOMS[S.level]||[])if(went.some(p=>p.some(([a,b])=>Math.abs(a-x)<170&&Math.abs(b-y)<170)))C.fillText(n.toUpperCase(),x,y);if(ls)C.letterSpacing="0px"};
 
 const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore()};
 // Map lettering: labels in spaced capitals, measurements in italic.
@@ -166,10 +185,11 @@ const route=(o,sel)=>{const p=[[o.x,BASE],...o.route];C.save();C.lineJoin="round
   C.font="700 16px Archivo,sans-serif";C.fillStyle=P.line;C.textAlign="center";C.textBaseline="middle";C.fillText(j+1,x,y+1);
   if(w)text("waits "+secs(w),x,y-30,P.sun,18,1)})};
 const draw=()=>{
- C.drawImage(sheet,0,0);refs();
+ C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,streetY,1000,1200-streetY);C.globalAlpha=1;refs();
  if(!run)setup(0,[]);
  // Only the public shell and what drones have seen are drawn; the rest of the interior stays blank.
- const debrief=!run&&M().phase==="done",kn=debrief?0xffffffff:run?(E.known(0)>>>0)|known:known,pc=pieces(0).filter(p=>kn>>>p.i&1),ink=P.ink,L=P.line,gates=new Set(pc.filter(p=>p.k===3).map(p=>p.b));
+ const debrief=!run&&M().phase==="done",kn=debrief?0xffffffff:run?(E.known(0)>>>0)|known:known,
+  mask=k=>debrief?FULL:k<32?seg[k]|(run?E.seen(0,k):0):0,pc=pieces(0).filter(p=>mask(p.i)),ink=P.ink,L=P.line,gates=new Set(pc.filter(p=>p.k===3).map(p=>p.b));
  // Wiring: a dotted line from each plate to the door it moves, so cause and effect are on the plan.
  for(const p of pc)if(p.k===3){const g=pc.find(q=>q.i===p.b);if(g){C.save();C.strokeStyle=P.sun;C.globalAlpha=.75;C.lineWidth=3;C.lineCap="round";C.setLineDash([2,10]);
   C.beginPath();C.moveTo(p.x+p.w/2,p.y+p.h/2);C.lineTo(g.x+g.w/2,g.y+g.h/2);C.stroke();C.restore()}}
@@ -179,11 +199,11 @@ const draw=()=>{
   if(p.k===3){if(!p.up){C.fillStyle=P.soft;C.globalAlpha=.3;C.fillRect(p.x,p.y,p.w,p.h);C.globalAlpha=1}
    C.strokeStyle=L;C.lineWidth=4;C.strokeRect(p.x+2,p.y+2,p.w-4,p.h-4);C.lineWidth=2;C.strokeRect(p.x+11,p.y+11,p.w-22,p.h-22);text(p.up?"plate · needs "+p.a:"pressed",cx,cy,L,20)}}
  const late=[];
- for(const p of pc){const cx=p.x+p.w/2,cy=p.y+p.h/2;
+ for(const whole of pc)for(const p of whole.k===1?parts(whole,mask(whole.i)).map(r=>({...whole,...r})):[whole]){const cx=p.x+p.w/2,cy=p.y+p.h/2,big=Math.max(p.w,p.h)>=90;
   if(p.k===1){
-   if(p.up&&gates.has(p.i)){C.fillStyle=P.sun;C.fillRect(p.x,p.y,p.w,p.h);late.push(()=>text("door",cx,cy+32,P.sun,18))}
+   if(p.up&&gates.has(p.i)){C.fillStyle=P.sun;C.fillRect(p.x,p.y,p.w,p.h);if(big)late.push(()=>text("door",cx,cy+32,P.sun,18))}
    else if(p.up&&p.a){hatch(p.x,p.y,p.w,p.h,L,10,1);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);
-    late.push(()=>{if(p.w>p.h)text("breaks at "+p.a,cx,cy+1,L,22,1);else{C.save();C.translate(cx,cy);C.rotate(-Math.PI/2);text("breaks at "+p.a,0,1,L,22,1);C.restore()}})}
+    if(big)late.push(()=>{if(p.w>p.h)text("breaks at "+p.a,cx,cy+1,L,22,1);else{C.save();C.translate(cx,cy);C.rotate(-Math.PI/2);text("breaks at "+p.a,0,1,L,22,1);C.restore()}})}
    else if(p.up){C.fillStyle=L;C.fillRect(p.x,p.y,p.w,p.h)}
    // Open doors are dashed yellow; broken walls are dashed pale.
    else{C.strokeStyle=p.a?P.soft:P.sun;C.lineWidth=3;C.setLineDash([10,8]);C.strokeRect(p.x,p.y,p.w,p.h);C.setLineDash([])}}
@@ -195,14 +215,14 @@ const draw=()=>{
    C.fillStyle=L;C.beginPath();C.moveTo(p.x,p.y-30);C.lineTo(p.x+27,p.y+18);C.lineTo(p.x-27,p.y+18);C.closePath();C.fill();C.fillStyle=P.red;C.beginPath();C.arc(p.x,p.y+4,8,0,7);C.fill();
    text("sentry",p.x,p.y+50,L,22)}}
  // Debrief: everything is shown, and what recon never saw is outlined in red.
- if(debrief)for(const p of pc){if(scouted>>>p.i&1)continue;C.save();C.strokeStyle=P.red;C.lineWidth=5;C.setLineDash([10,8]);
-  if(p.w||p.h)C.strokeRect(p.x-8,p.y-8,p.w+16,p.h+16);else{C.beginPath();C.arc(p.x,p.y,p.k===5?44:54,0,7);C.stroke()}C.restore();
+ if(debrief)for(const p of pc){const miss=FULL&~(scoutedSeg[p.i]||0);if(!miss||(p.k!==1&&scoutedSeg[p.i]))continue;C.save();C.strokeStyle=P.red;C.lineWidth=5;C.setLineDash([10,8]);
+  if(p.w||p.h)for(const r of parts(p,p.k===1?miss:FULL))C.strokeRect(r.x-6,r.y-6,r.w+12,r.h+12);else{C.beginPath();C.arc(p.x,p.y,p.k===5?44:54,0,7);C.stroke()}C.restore();
   // Walls get the outline only; other features are labelled, clear of their own label.
   if(p.k!==1)late.push(()=>text("unseen",p.w||p.h?p.x+p.w/2:p.x,p.w||p.h?p.y-20:p.k===6?p.y+76:p.y-62,P.red,16))}
  late.forEach(f=>f());
  // Freshly seen pieces are sketched in with a yellow outline that fades.
- const now=performance.now();for(const p of pc){const a=flash[p.i]&&1-(now-flash[p.i])/1500;if(!(a>0))continue;C.save();C.globalAlpha=a;C.strokeStyle=P.sun;C.lineWidth=8;
-  if(p.w||p.h)C.strokeRect(p.x-6,p.y-6,p.w+12,p.h+12);else{C.beginPath();C.arc(p.x,p.y,p.k===5?40:50,0,7);C.stroke()}C.restore()}
+ const now=performance.now();for(const p of pc){const f=flash[p.i],a=f&&1-(now-f.t)/1500;if(!(a>0))continue;C.save();C.globalAlpha=a;C.strokeStyle=P.sun;C.lineWidth=8;
+  if(p.w||p.h)for(const r of parts(p,f.m))C.strokeRect(r.x-6,r.y-6,r.w+12,r.h+12);else{C.beginPath();C.arc(p.x,p.y,p.k===5?40:50,0,7);C.stroke()}C.restore()}
  if(!run&&!(kn&~base)){C.save();C.font="700 30px Archivo,sans-serif";if("letterSpacing"in C)C.letterSpacing="8px";C.fillStyle=P.ref;C.textAlign="center";C.fillText("UNMAPPED INTERIOR",500,500);
   C.font="italic 600 22px Archivo,sans-serif";if("letterSpacing"in C)C.letterSpacing="0px";C.fillText("Send a drone in to see what's inside",500,545);C.restore()}
  const l=run?run.list:mine();
@@ -247,18 +267,21 @@ const lines=(L,pc)=>L.list.map((o,i)=>{const ev=L.ev.filter(e=>e.o===i),s=e=>(e.
   else if(q.s===0)out.push("Was still waiting when the run ended.");
   else out.push(L.won?"Was still working when the core was reached.":f(13)?`Finished its route at ${s(f(13))}.`:"Came to rest.");
   return`<li>${icon(o.k)}<span><b>${K[o.k].n}.</b> ${out.join(" ")}</span></li>`}).join("");
+// Commit is blocked until every strike drone has somewhere to go.
+const unrouted=()=>M().strike.filter(o=>!o.route.length).length;
+const needRoutes=()=>!M().strike.length?`<p><b>Add at least one drone to the strike team.</b></p>`:unrouted()?`<p><b>Every strike drone needs a route before you can commit. ${unrouted()} still ${unrouted()>1?"have":"has"} none.</b></p>`:"";
 const NAMES={1:"wall",2:"weak floor",3:"plate",5:"sentry",6:"heat core"};
 const story=()=>{const m=M(),n=m.recon.length,pc=last?Object.fromEntries(last.pc.map(p=>[p.i,p])):{};
  if(m.phase==="recon"&&!n)return`<h2>Recon</h2><p>Somewhere inside is the heat core. You only know the outer walls. You have ${RECON} recon drones: send them in one at a time, and the blueprint fills in with whatever their cameras see. Each camera looks where its drone is heading, and a drone that hovers at a point pans all the way round. The battery lasts 12 seconds, so choose where to look.</p><p>When recon is over, you commit one attack plan. It plays out with no further changes, so anything your recon missed can cost you the attack.</p>`;
- if(m.phase==="recon"||(m.phase==="attack"&&last&&!m.result)){
+ if(m.phase==="recon"||(m.phase==="attack"&&last)){
   const mapped=last?last.ev.filter(e=>e.e===1).length:0;
-  const head=m.phase==="recon"?`<h2>Recon drone ${n} of ${RECON}</h2>`:`<h2>Plan the attack</h2><p>Recon is over. This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p><h2>Last recon drone</h2>`;
+  const head=m.phase==="recon"?`<h2>Recon drone ${n} of ${RECON}</h2>`:`<h2>Plan the attack</h2><p>Recon is over. This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}<h2>Last recon drone</h2>`;
   return head+`<p>${mapped?`It mapped ${mapped} new feature${mapped>1?"s":""}.`:"It mapped nothing new."} ${m.phase==="recon"?`${RECON-n} recon drone${RECON-n===1?"":"s"} left. Plan the next route, or end recon and plan the attack.`:""}</p><ol>${lines(last,pc)}</ol>`}
- if(m.phase==="attack")return`<h2>Plan the attack</h2><p>This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>`;
+ if(m.phase==="attack")return`<h2>Plan the attack</h2><p>This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}`;
  // Debrief: what happened, and what recon never saw.
- const miss=last.pc.filter(p=>!(scouted>>>p.i&1)),by={};for(const p of miss){const k=NAMES[p.k]||"feature";by[k]=(by[k]||0)+1}
+ const miss=last.pc.filter(p=>p.i<32&&(p.k===1?(scoutedSeg[p.i]||0)!==FULL:!scoutedSeg[p.i])),by={};for(const p of miss){const k=NAMES[p.k]||"feature";by[k]=(by[k]||0)+1}
  const list=Object.entries(by).map(([k,c])=>c>1?`${c} ${k}s`:`1 ${k}`).join(", ");
- return`<h2>${last.won?"Core reached: the attack succeeded":"The attack failed"}</h2><p>${miss.length?`Your recon never saw ${list}. ${miss.length>1?"They are":"It is"} outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
+ return`<h2>${last.won?"Core reached: the attack succeeded":"The attack failed"}</h2><p>${miss.length?`Your recon never fully saw ${list}. What it missed is outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
 
 const ui=()=>{const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
  $("budget").textContent=recon?`Recon: drone ${m.recon.length+1} of ${RECON}`:m.phase==="attack"?`Strike team: ${100-used} of 100 left`:"Debrief";
@@ -271,7 +294,7 @@ const ui=()=>{const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
  $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?"Commit attack":"New match";
- $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&!l.length);
+ $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0));
  $("reset").style.display=recon?"":"none";$("reset").disabled=!!run;$("level").disabled=!!run;
  $("out").innerHTML=run?"":story()};
 const all=()=>{predict();ui();draw();save()};
@@ -317,10 +340,8 @@ cv.addEventListener("pointerup",drop);cv.addEventListener("pointercancel",drop);
 // On touch, a finger on the blueprint draws or drags instead of scrolling the page.
 cv.addEventListener("touchstart",e=>{const t=e.touches[0];if(t&&grab(at(t)))e.preventDefault()},{passive:false});
 // A run ends: a recon drone joins the record (and the next one starts with a fresh route), or the attack is resolved.
-const over=d=>{const r=run,m=M();run=null;flash={};finish(r,d);
- if(m.phase==="recon"){m.recon.push(JSON.parse(JSON.stringify(r.list[0])));m.scout.route=[];if(m.recon.length>=RECON)m.phase="attack"}
- else if(m.phase==="attack"){m.phase="done";m.result={won:!!(d&2)}}
- S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"})};
+// The run was recorded before it started (see the Send/Commit button), so this only updates the view.
+const over=d=>{const r=run;run=null;flash={};finish(r,d);S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"})};
 let prev=0,acc=0;
 const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast;prev=t;const n=Math.floor(acc);acc-=n;run.n=n;const d=n?advance(run,n):0;if(d&1)over(d);else{draw();requestAnimationFrame(frame)}};
 
@@ -336,8 +357,11 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
  else if(b.id==="reset"){M().phase="attack";S.sel=0;all()}
  else if(b.id==="go"){if(run){over(advance(run,9999));return}
   if(M().phase==="done"){S.m[S.level]=fresh();S.sel=0;recall();all();return}
-  if(M().phase==="attack")scouted=known;
-  run=begin(mine());run.live=1;run.kn=E.known(0)>>>0;run.e=run.list.map(()=>0);run.n=0;prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame)}});
+  // Record the run before it plays: reloading mid-run can't undo it, because the record replays.
+  const m=M();let list;
+  if(m.phase==="recon"){const o=JSON.parse(JSON.stringify(m.scout));m.recon.push(o);m.scout.route=[];if(m.recon.length>=RECON)m.phase="attack";list=[o]}
+  else{scouted=known;scoutedSeg=seg.slice();m.phase="done";list=m.strike}
+  save();run=begin(list);run.seg=[];run.live=1;run.e=run.list.map(()=>0);run.n=0;prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame)}});
 document.addEventListener("input",e=>{const k=e.target.dataset.k;if(k)set(k,+e.target.value)});
 $("level").innerHTML=LV.map((n,i)=>`<option value="${i}">${n}</option>`).join("");
 $("level").addEventListener("change",e=>{S.level=+e.target.value;S.sel=0;recall();all()});

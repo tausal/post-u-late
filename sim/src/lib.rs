@@ -19,7 +19,14 @@ pub const H: i64 = 1200;
 pub const TICKS_PER_SEC: u32 = 60;
 pub const MAX_TICKS: u32 = 2700;
 pub const MAX_OBJ: usize = 6;
-pub const MAX_PIECES: usize = 32;
+/// Pieces in one world. A level uses at most `MAPPED` of them; a forecast world built
+/// from partly seen walls can need more, because each seen stretch becomes its own piece.
+pub const MAX_PIECES: usize = 48;
+/// Pieces whose mapping is tracked (bit per piece in `known`). Every level fits in this.
+pub const MAPPED: usize = 32;
+/// Each wall is mapped in this many stretches along its length; seeing one maps only that stretch.
+pub const SEGS: u32 = 16;
+const FULL: u32 = (1 << SEGS) - 1;
 pub const MAX_EVENTS: usize = 200;
 pub const RADIUS: i64 = 14;
 /// Most waypoints one route can hold.
@@ -49,19 +56,21 @@ pub struct Props {
     pub sense: i64,
     /// Ticks of battery once active; 0 means it lasts the whole run.
     pub battery: u32,
+    /// Whether reaching the core wins. Recon drones can spot the core but not take it.
+    pub wins: bool,
     pub cost: i64,
 }
 pub const KINDS: [Props; 5] = [
     // breacher: heavy, hardly bounces, short sensors
-    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, sense: 90, battery: 0, cost: 30 },
+    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, sense: 90, battery: 0, wins: true, cost: 30 },
     // recon drone: light, long-range camera, limited battery (12 seconds)
-    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, sense: 320, battery: 720, cost: 10 },
+    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, sense: 320, battery: 720, wins: false, cost: 10 },
     // runner: the fastest walker, glides a long way
-    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, sense: 150, battery: 0, cost: 20 },
+    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, sense: 150, battery: 0, wins: true, cost: 20 },
     // anchor: heavy enough for most plates, stops quickly
-    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, sense: 90, battery: 0, cost: 15 },
+    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, sense: 90, battery: 0, wins: true, cost: 15 },
     // decoy: runs hot, so sentries go for it first
-    Props { weight: 2, bounce: 60, glide: 500, energy: 5000, walk: 30, sense: 120, battery: 0, cost: 20 },
+    Props { weight: 2, bounce: 60, glide: 500, energy: 5000, walk: 30, sense: 120, battery: 0, wins: true, cost: 20 },
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -122,14 +131,18 @@ pub struct Sim {
     pub tick: u32, pub done: bool, pub won: bool,
     pub objs: [Obj; MAX_OBJ], pub n: usize,
     pub pieces: [Piece; MAX_PIECES],
-    /// Bit per piece the attacker has mapped. The public shell starts mapped.
+    /// Bit per piece the attacker has mapped any of. The public shell starts mapped.
     pub known: u32,
+    /// Per piece, which of its `SEGS` stretches have been seen. Non-wall pieces are all or nothing.
+    pub seen: [u32; MAPPED],
+    /// Off in a forecast world, which only holds what is already mapped.
+    pub mapping: bool,
     pub events: [Event; MAX_EVENTS], pub n_ev: usize,
 }
 
 impl Sim {
     pub const fn new() -> Sim {
-        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0, known: 0,
+        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0, known: 0, seen: [0; MAPPED], mapping: true,
             objs: [IDLE; MAX_OBJ],
             pieces: [NO_PIECE; MAX_PIECES],
             events: [Event { tick: 0, ev: Ev::Hit, obj: 0, piece: 0, n: 0 }; MAX_EVENTS] }
@@ -141,22 +154,48 @@ impl Sim {
         let lv = level % levels::LEVELS.len();
         for (i, p) in levels::LEVELS[lv].iter().enumerate() { if exists >> i & 1 == 1 { self.pieces[i] = *p; } }
         self.known = levels::PUBLIC[lv];
+        for k in 0..MAPPED { if self.known >> k & 1 == 1 { self.seen[k] = FULL; } }
     }
-    fn reveal(&mut self, i: usize, k: usize) {
-        if self.known >> k & 1 == 0 { self.known |= 1 << k; self.log(Ev::Spotted, i, k as i64, 0); }
+    /// An empty world with mapping off, for a forecast built piece by piece with `put`.
+    pub fn blank(&mut self) { *self = Sim::new(); self.mapping = false; }
+    pub fn put(&mut self, k: usize, p: Piece) { if k < MAX_PIECES { self.pieces[k] = p; } }
+
+    /// Map some stretches of piece `k`. The first sighting of a piece is logged.
+    fn mark(&mut self, i: usize, k: usize, segs: u32) {
+        if !self.mapping || k >= MAPPED || segs & !self.seen[k] == 0 { return; }
+        let first = self.seen[k] == 0;
+        self.seen[k] |= segs;
+        self.known |= 1 << k;
+        if first { self.log(Ev::Spotted, i, k as i64, 0); }
     }
+    /// Map piece `k` completely: floors, plates, sentries and the core are all or nothing.
+    fn reveal(&mut self, i: usize, k: usize) { self.mark(i, k, FULL); }
     /// A drone maps whatever its camera sees: in range, inside the cone, in line of sight.
-    /// Long pieces are checked at points along their length, so seeing part of a wall is enough.
-    /// Only unmapped pieces are checked, so this gets cheap once the map fills in.
+    /// A wall is checked stretch by stretch and only the stretches seen are mapped;
+    /// other pieces are checked at points across them and mapped whole once any is seen.
+    /// Only what is still unmapped is checked, so this gets cheap once the map fills in.
     fn scan(&mut self, i: usize) {
+        if !self.mapping { return; }
         let o = self.objs[i];
         let r = o.p.sense * ONE;
-        for k in 0..MAX_PIECES {
+        for k in 0..MAPPED {
             let p = self.pieces[k];
-            if self.known >> k & 1 == 1 || p.kind == PieceKind::None { continue; }
+            if self.seen[k] == FULL || p.kind == PieceKind::None { continue; }
             let (nx, ny) = nearest(&p, o.x, o.y);
             let (dx, dy) = (nx - o.x, ny - o.y);
             if dx.abs() > r || dy.abs() > r || dx * dx + dy * dy > r * r { continue; }
+            if p.kind == PieceKind::Wall {
+                let mut got = 0;
+                for g in 0..SEGS {
+                    if self.seen[k] >> g & 1 == 1 { continue; }
+                    let (x, y) = seg_mid(&p, g);
+                    if self.sees(&o, x, y, k) { got |= 1 << g; }
+                }
+                // A short wall seen end-on: its nearest point still counts.
+                if got == 0 && self.sees(&o, nx, ny, k) { got = 1 << seg_at(&p, nx, ny); }
+                if got != 0 { self.mark(i, k, got); }
+                continue;
+            }
             let mut seen = self.sees(&o, nx, ny, k);
             let mut s = 0;
             while !seen && s <= 8 && (p.w > 0 || p.h > 0) {
@@ -301,6 +340,7 @@ impl Sim {
                     let (dx, dy) = (p.x * ONE - o.x, p.y * ONE - o.y);
                     if dx * dx + dy * dy < (45 * ONE) * (45 * ONE) {
                         self.reveal(i, k);
+                        if !o.p.wins { continue; }
                         self.won = true;
                         self.lose(i, State::Core, Ev::Core, k, 0);
                         return;
@@ -330,7 +370,7 @@ impl Sim {
             o.x = nx + dx * RADIUS * ONE / d; o.y = ny + dy * RADIUS * ONE / d;
         }
         let into = -(o.vx * dx / d + o.vy * dy / d); // speed into the wall
-        self.reveal(i, k);
+        self.mark(i, k, 1 << seg_at(&p, nx, ny));
         if into > 0 {
             let impact = o.p.weight * into / ONE;
             if p.a > 0 && impact >= p.a {
@@ -360,8 +400,9 @@ impl Sim {
                     }
                     if sum >= p.a {
                         self.pieces[k].up = false;
+                        // A forecast world may not hold the door (b < 0): then nothing moves.
                         let g = p.b as usize;
-                        self.pieces[g].up = !self.pieces[g].up;
+                        if g < MAX_PIECES { self.pieces[g].up = !self.pieces[g].up; }
                         self.reveal(last, k);
                         self.log(Ev::Plate, last, k as i64, sum);
                     }
@@ -404,6 +445,18 @@ fn spin(o: &mut Obj) {
     let (x, y) = ((o.lx * c - o.ly * s) / ONE, (o.lx * s + o.ly * c) / ONE);
     let m = isqrt(x * x + y * y).max(1);
     o.lx = x * ONE / m; o.ly = y * ONE / m;
+}
+/// Middle of stretch `g` of a wall, along its long side.
+fn seg_mid(p: &Piece, g: u32) -> (i64, i64) {
+    let (s, g) = (SEGS as i64, g as i64);
+    if p.w >= p.h { ((p.x * 2 * s + p.w * (2 * g + 1)) * ONE / (2 * s), (p.y * 2 + p.h) * ONE / 2) }
+    else { ((p.x * 2 + p.w) * ONE / 2, (p.y * 2 * s + p.h * (2 * g + 1)) * ONE / (2 * s)) }
+}
+/// Which stretch of a wall a point lies against.
+fn seg_at(p: &Piece, x: i64, y: i64) -> u32 {
+    let s = SEGS as i64;
+    let g = if p.w >= p.h { (x - p.x * ONE) * s / (p.w * ONE).max(1) } else { (y - p.y * ONE) * s / (p.h * ONE).max(1) };
+    g.clamp(0, s - 1) as u32
 }
 fn nearest(p: &Piece, x: i64, y: i64) -> (i64, i64) { (x.clamp(p.x * ONE, (p.x + p.w) * ONE), y.clamp(p.y * ONE, (p.y + p.h) * ONE)) }
 fn inside(p: &Piece, x: i64, y: i64) -> bool { x >= p.x * ONE && x <= (p.x + p.w) * ONE && y >= p.y * ONE && y <= (p.y + p.h) * ONE }

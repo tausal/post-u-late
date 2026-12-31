@@ -24,7 +24,8 @@ fn main() {
             }
         }
         while !s.done { s.step(); }
-        print!("|{},{},{}", s.tick, s.known, s.n_ev);
+        let segs = s.seen.iter().enumerate().fold(0u64, |h, (k, &m)| h ^ ((m as u64) << (k % 48)));
+        print!("|{},{},{},{}", s.tick, s.known, segs, s.n_ev);
         for o in &s.objs[..s.n] { print!(",{},{},{}", o.x * 10 / ONE, o.y * 10 / ONE, o.energy); }
         println!();
     }
