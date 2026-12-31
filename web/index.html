@@ -338,7 +338,7 @@ const ui=()=>{if(M().phase==="defend"){uiDefend();return}$("mineh").textContent=
   +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw in open space to extend it. Drag any point to move it; drop it onto the point next to it to remove it (it turns red first). Tap a point to change its wait.</p>`
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
- $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?"Commit attack":"New match";
+ $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?(armed===planSig()?"Commit anyway":"Commit attack"):"New match";
  $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0));
  $("reset").style.display=recon?"":"none";$("reset").disabled=!!run;$("level").disabled=!!run;
  $("out").innerHTML=run?"":story()};
@@ -350,7 +350,7 @@ const uiDefend=()=>{const df=M().defence,left=DEF_BUDGET-spent(),t=df.traps[pick
  $("mine").innerHTML=df.traps.map((q,i)=>`<button class="chip" data-pick="${i}" aria-pressed="${i===pick}">${TRAPS[q.t].n}${q.t==="door"&&q.px==null?" (needs plate)":""}</button>`).join("")||"No traps yet.";
  $("edit").innerHTML=`<p>${TRAPS[tool].d}</p><p class="hint">Drag the heat core to the room you want to protect. Tap a trap to select it, drag it to move it, and tap its red × (or drag it onto the street) to take it out and get its cost back.${slotsLeft()<2?" This building has no room for more traps.":""}</p>`
   +(t?`<div class="row"><button id="rmtrap">Remove ${TRAPS[t.t].n.toLowerCase()}</button></div>`:"");
- $("go").textContent="Commit defence";$("go").disabled=!canReach||pendingDoor>=0;
+ $("go").textContent=armed===planSig()?"Commit anyway":"Commit defence";$("go").disabled=!canReach||pendingDoor>=0;
  $("reset").style.display="none";$("level").disabled=false;
  $("out").innerHTML=story()};
 const all=()=>{if(M().phase==="defend")refreshLevel();predict();ui();draw();save()};
@@ -365,6 +365,17 @@ const near=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1])<r;
 const reachOf=()=>cv.clientWidth<480?75:45;
 // Say what the last edit did, under the blueprint.
 const note=t=>{$("status").textContent=t};
+// Committing with enough budget left for another drone or trap asks once: the first press only reminds,
+// and pressing again with the plan unchanged commits. Any change to the plan means a fresh reminder.
+let armed="";
+const planSig=()=>JSON.stringify(M().phase==="defend"?M().defence:M().strike);
+const spare=()=>{const m=M();
+ if(m.phase==="defend"){const left=DEF_BUDGET-spent(),c=Math.min(...Object.values(TRAPS).map(t=>t.c));return left>=c&&slotsLeft()>=1?{left,of:DEF_BUDGET,what:"trap"}:null}
+ if(m.phase==="attack"){const left=100-m.strike.reduce((a,o)=>a+K[o.k].c,0),c=Math.min(...K.filter((_,i)=>i!==RK).map(k=>k.c));return left>=c&&m.strike.length<6?{left,of:100,what:"drone"}:null}
+ return null};
+// True when the press should only remind; then it says how much is left.
+const remind=()=>{const sp=spare();if(!sp||armed===planSig()){armed="";return false}armed=planSig();
+ note(`You still have ${sp.left} of ${sp.of} to spend, enough for another ${sp.what}. Add one, or press "Commit anyway".`);ui();return true};
 const grab=([x,y])=>{if(run||!S||M().phase==="done")return null;if(M().phase==="defend")return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
  if(o){if(near(clockAt(o),[x,y],reach))return{clock:1,i:S.sel,y0:y,t0:o.t};
   // Any point, the last one included, can be dragged; drawing anywhere else extends the route.
@@ -471,6 +482,9 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
  else if(b.id==="go"){if(run){over(advance(run,9999));return}
   if(M().phase==="done"){S.m[S.level]=fresh();S.sel=0;pick=pendingDoor=-1;recall();all();return}
   // Committing the defence hands the match to the attacker.
+  if((M().phase==="defend"||M().phase==="attack")&&remind())return;
+  // Committing clears the status line, so nothing the defender did is left showing for the attacker.
+  if(M().phase!=="recon")note("");
   if(M().phase==="defend"){M().phase="recon";pick=pendingDoor=-1;recall();all();if(innerWidth<820)scrollTo({top:0});return}
   // Record the run before it plays: reloading mid-run can't undo it, because the record replays.
   const m=M();let list;
