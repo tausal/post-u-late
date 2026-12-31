@@ -290,7 +290,7 @@ const ui=()=>{const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run
  $("mine").innerHTML=l.map((o,i)=>`<button class="chip" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}</button>`).join("")||"Add drones to the strike team.";
  const o=l[S.sel];
  $("edit").innerHTML=o&&m.phase!=="done"?`<p>${K[o.k].d}</p>`+CTL.filter(c=>!recon||c[0]==="x").map(([k,n,a,b,s,f])=>`<div class="ctl"><label for="r-${k}">${n}</label><button data-d="${k},-1" aria-label="${n} down" ${busy?"disabled":""}>−</button><input type="range" id="r-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${o[k]}" ${busy?"disabled":""}><button data-d="${k},1" aria-label="${n} up" ${busy?"disabled":""}>+</button><output id="o-${k}">${f(o[k])}</output></div>`).join("")+`<div class="rule"><span>If blocked</span>${["Stop","Skip to next point"].map((n,r)=>`<button data-rule="${r}" aria-pressed="${o.r===r}" ${busy?"disabled":""}>${n}</button>`).join("")}</div>`
-  +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw on the blueprint to extend it. Tap a point to change its wait, or drag it to move it.</p>`
+  +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw on the blueprint to extend it. To take points back, drag from the last point back along the route; to delete one in the middle, drop it onto a neighbour. Tap a point to change its wait.</p>`
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
  $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?"Commit attack":"New match";
@@ -305,7 +305,9 @@ const set=(k,v)=>{put({[k]:v});save()};
 // drag a route point to move it, tap one to change its wait, and draw anywhere else to extend the route.
 const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*1200/r.height]};
 const near=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1])<r;
-const grab=([x,y])=>{if(run||!S||M().phase==="done")return null;const l=mine(),o=l[S.sel],reach=cv.clientWidth<480?75:45;
+// How close a finger or pointer must be to grab something, in chart units (bigger on phones).
+const reachOf=()=>cv.clientWidth<480?75:45;
+const grab=([x,y])=>{if(run||!S||M().phase==="done")return null;const l=mine(),o=l[S.sel],reach=reachOf();
  if(o){if(near(clockAt(o),[x,y],reach))return{clock:1,i:S.sel,y0:y,t0:o.t};
   for(let j=o.route.length-1;j>=0;j--)if(near(o.route[j],[x,y],reach*.8))
    // Pressing the last point continues the route from it; any other point is moved.
@@ -325,14 +327,27 @@ const move=e=>{const[x,y]=at(e),o=mine()[S.sel];
  if(drag.clock)put({t:drag.t0+(drag.y0-y)/3});
  else if(drag.pad)put({x:x+drag.dx});
  else if(drag.wp!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;o.route[drag.wp]=[cx(x),cy(y),o.route[drag.wp][2]];predict();draw()}
- else if(drag.draw){const q=drag.pts[drag.pts.length-1];if(Math.hypot(x-q[0],y-q[1])>6){drag.pts.push([x,y]);draw()}}};
+ else if(drag.draw){
+  // Pulling back: from the end of the route, reaching the point before it takes the last point away.
+  // Keep going to take more; carry on forward to draw again from there.
+  if(drag.from>=0){const prev=drag.from>0?o.route[drag.from-1]:[o.x,BASE];
+   if(Math.hypot(x-prev[0],y-prev[1])<reachOf()*.6){o.route.pop();drag.from=o.route.length-1;drag.pts=[prev.slice(0,2)];drag.pulled=1;predict();ui();draw();return}}
+  // Drawing back over the stroke still being drawn trims it to there.
+  const cut=drag.pts.findIndex((q,i)=>i<drag.pts.length-6&&Math.hypot(x-q[0],y-q[1])<10);if(cut>=0){drag.pts.length=cut+1;draw();return}
+  // Starting from a route point, wait until the pointer has clearly left it before drawing anything new.
+  // Coming back to that point cancels whatever was drawn since.
+  const a=drag.pts[0];if(drag.from!==undefined&&Math.hypot(x-a[0],y-a[1])<reachOf()*.6){if(drag.pts.length>1){drag.pts.length=1;draw()}return}
+  const q=drag.pts[drag.pts.length-1];if(Math.hypot(x-q[0],y-q[1])>6){drag.pts.push([x,y]);draw()}}};
 cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
 cv.addEventListener("pointermove",e=>{if(drag)move(e);else{const g=grab(at(e));cv.style.cursor=!g?"":g.clock?"ns-resize":g.draw?"crosshair":"grab"}});
 const tapWait=w=>{w[2]=WAITS[(WAITS.indexOf(w[2])+1)%WAITS.length]};
 const drop=()=>{if(!drag)return;const d=drag,o=mine()[S.sel];drag=null;cv.style.cursor="";
  if(d.wp!==undefined&&!d.moved)tapWait(o.route[d.wp]);
+ // A point dropped onto a neighbour (or onto the drone, for the first point) is deleted.
+ if(d.wp!==undefined&&d.moved){const j=d.wp,w=o.route[j],nb=[j>0?o.route[j-1]:[o.x,BASE],o.route[j+1]].filter(Boolean);
+  if(nb.some(n=>Math.hypot(n[0]-w[0],n[1]-w[1])<reachOf()*.6))o.route.splice(j,1)}
  if(d.draw){const short=length(d.pts)<15;
-  if(short&&d.from!==undefined)tapWait(o.route[d.from]);
+  if(short&&d.from>=0&&!d.pulled)tapWait(o.route[d.from]);
   else{const room=MAXWP-o.route.length;let pts=short?[d.pts[0]]:simplify(d.pts,room+(d.from!==undefined?1:0));if(d.from!==undefined)pts=pts.slice(1);
    o.route.push(...pts.slice(0,Math.max(0,room)).map(([x,y])=>[cx(x),cy(y),0]))}}
  if(d.wp!==undefined||d.draw){predict();ui();draw()}save()};
