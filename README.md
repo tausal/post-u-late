@@ -22,6 +22,10 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 - `cli/`: headless matches. `cargo run --release -p cli 12000` measures how often random launches win.
 - `web/index.src.html`: the page. `./build.sh` builds the workspace and the WASM, then writes `web/index.html`.
 
+## Level editor
+
+"Level editor" (top right, single-device play only) designs a whole building: entrances and glass windows in the street-side wall, walls, drywall a breacher can break, fixtures (counters, beds, pillars), room names, and where the heat core starts. The top and side walls are generated. Every edit is checked with a drone-sized flood fill from the street, and an edit is refused if it would seal off any part of the building or the core. So a wall drawn from end to end can't be placed, and every room needs a doorway at least 40 wide. Drywall and windows count as open, since a breacher gets through. A building needs at least one open doorway (recon drones can't break glass) and has room for 24 pieces, shell included, so the defender always keeps room for traps. Buildings are saved in this browser and appear in the building list marked "(yours)"; Export and Import pass one around as text. LAN play offers only the built-in buildings for now.
+
 ## Look and playback
 
 The art style is Carbon Copy: ivory paper, indigo ink, fluorescent orange for your own drones and plans, carmine for danger. The defender and the debrief see the original in crisp ink; the attacker's map is a carbon copy that prints darker where several flights saw the same thing, with ink stains where drones were destroyed. Closed doors print as stamps, plates as official seals, sentries as surveying instruments. Committing an attack stamps it, and the debrief is stamped CORE REACHED or REJECTED.
@@ -42,7 +46,6 @@ The server prints its address (port 8787, or set `PORT`). Everyone who opens it 
 
 ## Not built yet
 
-- Defences built by the defender, in place of the fixed apartment layout. `levels.rs` already uses the shape a built defence will have.
 - Rounds where both players commit in secret, then the simulation runs. Still to decide: what happens if nobody reaches the core, and what carries over between rounds.
 - Finding the server automatically on the LAN (for now, type the printed address or share an invite link), playing against the computer, React and TypeScript.
 - Collisions between objects.

@@ -27,7 +27,7 @@ canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;
 @media(min-width:820px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:32px;align-items:start}header{grid-column:1/-1}#field{grid-row:2/span 5}canvas{max-height:calc(100vh - 190px);margin:6px}}
 </style>
 <main>
-<header><h1 aria-label="POST-U-LATE" title="pssst, you’re late"><span aria-hidden="true">P<span class="ghost">O</span>ST-U-LATE</span><small>Recon with three drones, then commit one attack</small></h1><div class="row"><button id="leave" hidden>Leave room</button><select id="level" aria-label="Building"></select></div></header>
+<header><h1 aria-label="POST-U-LATE" title="pssst, you’re late"><span aria-hidden="true">P<span class="ghost">O</span>ST-U-LATE</span><small>Recon with three drones, then commit one attack</small></h1><div class="row"><button id="leave" hidden>Leave room</button><button id="design">Level editor</button><select id="level" aria-label="Building"></select></div></header>
 <section id="field"><canvas id="c" width="1000" height="1200" aria-label="The apartment blueprint. Only the outer walls and what your drones have seen are drawn. Draw on it to plan the selected agent's route."></canvas><p id="status" class="status" aria-live="polite"></p></section>
 <section id="out" aria-live="polite"></section>
 <style>
@@ -78,6 +78,8 @@ p{margin:0 0 10px;max-width:60ch}
 <section><h2 id="mineh">Your drones</h2><div class="row" id="mine"></div></section>
 <section id="edit"></section>
 <style>
+#edit .checks{list-style:none;margin:10px 0;padding:0;display:grid;gap:4px}#edit .checks li{display:flex;gap:8px}#edit .ok{color:var(--sun);font-weight:800}#edit .no{color:var(--red,#c42a45);font-weight:800}
+#edit textarea{width:100%;box-sizing:border-box;margin-top:8px;background:var(--night);border:1px solid var(--line);border-radius:3px;padding:8px;font:12px ui-monospace,monospace;color:inherit}
 #out ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 #out li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start}
 #out svg{width:28px;height:28px}
@@ -91,9 +93,11 @@ p{margin:0 0 10px;max-width:60ch}
 {
 const WASM="@@WASM@@";
 const $=i=>document.getElementById(i);
-const LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing","Covered market","Municipal archive","Old bathhouse","Cinema 17","Bus depot"];
+// Buildings: the built-in ones (compiled into the simulation), then any designed in the level editor.
+const BUILTIN=10;
+const BUILTIN_LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing","Covered market","Municipal archive","Old bathhouse","Cinema 17","Bus depot"];
 // Room names, drawn on the blueprint only. Positions are in chart units.
-const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
+const BUILTIN_ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
  [["Bath",177,215],["Sleep",545,300],["Kitchen",245,670],["Living",630,745]],
  [["Bed 1",225,190],["Bed 2",620,260],["Bath",165,595],["Hall",515,552],["Kitchen",865,855],["Lounge",490,935]],
  [["Dining",498,246],["West",165,669],["East",830,495],["Foyer",505,960]],
@@ -103,6 +107,14 @@ const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["
  [["Gallery",500,155],["Bath",820,390],["Vestibule",480,985]],
  [["Screen 1",260,395],["Screen 2",735,395],["Foyer",470,980]],
  [["Office",120,160],["Service",475,685],["Bay 3",850,700]]];
+let LV=[...BUILTIN_LV],ROOMS=[...BUILTIN_ROOMS];
+// Designed buildings: {name, pieces: [[kind, x, y, w, h, a, b, up]], pub: bit per public piece, rooms, design}.
+// Saved in this browser; the design is kept so the building can be edited again.
+let customs=[];
+const loadCustoms=()=>{try{customs=JSON.parse(localStorage.getItem("pul-buildings")||"[]").filter(c=>c&&typeof c.name==="string"&&Array.isArray(c.pieces)&&c.pieces.length<=24&&c.pieces[0]?.[0]===6&&c.design)}catch{customs=[]}};
+const saveCustoms=()=>{try{localStorage.setItem("pul-buildings",JSON.stringify(customs))}catch{}};
+// Load building l (the current one by default) into world w, keeping only the pieces in exists.
+const loadWorld=(w,exists,l=S.level)=>{if(l<BUILTIN){E.load(w,l,exists);return}const c=customs[l-BUILTIN];E.custom(w);c.pieces.forEach((p,i)=>{if(exists>>>i&1)E.put(w,i,...p)});E.set_public(w,c.pub)};
 // These mirror KINDS in sim/src/lib.rs, for display only (w weight, v walking speed in tenths per tick, e heat,
 // s sensor range). The simulation has its own copy.
 const K=[
@@ -176,7 +188,7 @@ const i32=(p,n)=>new Int32Array(E.memory.buffer,p,n);
 const objs=(w,n)=>{const a=i32(E.objects(w),54);return Array.from({length:n},(_,i)=>({x:a[i*9]/10,y:a[i*9+1]/10,vx:a[i*9+2],vy:a[i*9+3],e:a[i*9+4],s:a[i*9+5],lx:a[i*9+6]/1000,ly:a[i*9+7]/1000,b:a[i*9+8]}))};
 const pieces=w=>{const a=i32(E.pieces(w),384);return Array.from({length:48},(_,i)=>{const [k,x,y,W,h,A,B,up]=a.slice(i*8,i*8+8);return{i,k,x,y,w:W,h,a:A,b:B,up}}).filter(p=>p.k)};
 const events=w=>{const n=E.event_count(w),a=i32(E.events(w),n*5);return Array.from({length:n},(_,i)=>({t:a[i*5],e:a[i*5+1],o:a[i*5+2],p:a[i*5+3],n:a[i*5+4]}))};
-const setup=(w,list,exists=0xffffffff)=>{E.load(w,S.level,exists);applyDefence(w,exists);for(const k in damage)if(exists>>>k&1)E.set_up(w,+k,damage[k]);for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
+const setup=(w,list,exists=0xffffffff)=>{loadWorld(w,exists);applyDefence(w,exists);for(const k in damage)if(exists>>>k&1)E.set_up(w,+k,damage[k]);for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
 const save=()=>{if(NET)return;try{localStorage.setItem("blind-launch-defend",JSON.stringify(S))}catch{}};
 const M=()=>S.m[S.level];
 // The defence as simulation pieces: the moved core replaces piece 0, traps follow the building's own pieces.
@@ -261,8 +273,8 @@ const begin=list=>{const r={list:list.map(o=>({...o})),path:list.map(()=>[])};se
 const finish=(r,d)=>{for(const p of pieces(0))if(r.start&&p.i in r.start&&p.up!==r.start[p.i])damage[p.i]=p.up;known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>{seg[k]|=m;if(m&&!(base>>>k&1))imp[k]=(imp[k]||0)+1});trails.push({list:r.list,path:r.path,end:objs(0,r.list.length),round:r.round||curRound});if(trails.length>12)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
 // The map and trails are rebuilt by replaying past runs: same inputs, same result.
 // The attacker's map in LAN play: the stretches the server sent, plus past flights for trails and the story.
-const netRecall=()=>{flash={};trails=[];last=null;imp={};lastSeen={};E.load(0,S.level,0);base=E.known(0)>>>0;const kn=netKnown;
- if(!kn){known=base;seg=segsOf(0);E.load(0,S.level,base);levelPieces=pieces(0)}
+const netRecall=()=>{flash={};trails=[];last=null;imp={};lastSeen={};loadWorld(0,0);base=E.known(0)>>>0;const kn=netKnown;
+ if(!kn){known=base;seg=segsOf(0);loadWorld(0,base);levelPieces=pieces(0)}
  else{known=kn.known>>>0;seg=kn.seg.slice();levelPieces=kn.parts.map(partRow);for(const[k,round,rows]of kn.ghosts||[])lastSeen[k]={round,parts:rows.map(partRow)};M().recon=kn.recon;M().round=kn.round||1;
   for(const r of kn.runs){for(let k=0;k<32;k++)if((r.bits>>>k&1)&&!(base>>>k&1))imp[k]=(imp[k]||0)+1}
   for(const r of kn.runs.slice(-12))trails.push({list:r.list,path:r.path,end:r.end.map(objRow),round:r.round||1});
@@ -270,7 +282,7 @@ const netRecall=()=>{flash={};trails=[];last=null;imp={};lastSeen={};E.load(0,S.
  streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;scouted=known;scoutedSeg=seg.slice()};
 const recall=skipFinal=>{imp={};lastSeen={};if(remote()){netRecall();return}
  // A LAN defender doesn't see the attacker's flights: its damage comes from the server until the reveal.
- if(!(NET&&seat==="defender"&&M().phase!=="done"))damage={};E.load(0,S.level,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
+ if(!(NET&&seat==="defender"&&M().phase!=="done"))damage={};loadWorld(0,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
  setup(0,[]);levelPieces=pieces(0);streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;
  // Every earlier round's flights and strike, then this round's flights. After the match, the last round's strike is
  // replayed too (or left out with skipFinal, to play it live); the debrief compares against the map before it.
@@ -372,7 +384,7 @@ const overlay=()=>{const age=performance.now()-(run.stamp||0);
  if(run.stamp&&age<1600){const k=Math.min(1,age/250);stamp("COMMITTED",500,560,P.sun,60*(1.6-.6*k),-.12,Math.min(1,k*1.4)*(age>1100?1-(age-1100)/500:1))}
  const cap=run.focus!=null?`Reconstruction · ${K[run.list[run.focus].k].n} (${run.focus+1} of ${run.list.length})`:mode===1&&run.caption?run.caption:"";
  if(cap)text(cap,500,62,P.sun,24)};
-const draw=()=>{
+const draw=()=>{if(ed){drawEditor();return}
  // In the LAN lobby nobody is in a room yet: just the paper and a pointer to the list.
  if(NET&&!seat){C.drawImage(sheet,0,0);text(stale?"reload this page":"choose a room below",500,560,P.ref,30);return}
  C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,streetY,1000,1200-streetY);C.globalAlpha=1;refs();
@@ -536,7 +548,7 @@ const story=()=>{const m=M(),n=m.recon.length,pc=last?Object.fromEntries(last.pc
  const placed=last.pc.filter(p=>p.i>=LEVEL_N[S.level]&&p.k!==6);
  return`<h2>${last.won?`Core reached in round ${m.round}: the attack succeeded`:`The defence held for all ${ROUNDS} rounds`}</h2><p>${placed.length?`The defender placed ${tally(placed)} (marked TRAP).`:"The defender placed no traps."} ${miss.length?`Your recon never fully saw ${list}. What it missed is outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
 
-const ui=()=>{$("leave").hidden=!(NET&&seat);if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
+const ui=()=>{if(ed){uiEditor();return}$("design").hidden=NET;$("design").disabled=!!run;$("leave").hidden=!(NET&&seat);if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
  $("budget").textContent=(m.phase==="done"?"":`Round ${m.round} of ${ROUNDS} · `)+(recon?`Recon: drone ${m.recon.length+1} of ${reconMax()}`:m.phase==="attack"?`Strike team: ${100-used} of 100 left`:"Debrief");
  $("add").style.display=m.phase==="attack"?"":"none";
  // Before buying: each strike drone's numbers and what they mean, worked out from the simulation's rules.
@@ -613,7 +625,7 @@ const spare=()=>{const m=M();
 // True when the press should only remind; then it says how much is left.
 const remind=()=>{const sp=spare();if(!sp||armed===planSig()){armed="";return false}armed=planSig();
  note(`You still have ${sp.left} of ${sp.of} to spend, enough for another ${sp.what}. Add one, or press "Commit anyway".`);ui();return true};
-const grab=([x,y])=>{if(run||!S||M().phase==="done"||(NET&&(!seat||waiting()||awaiting)))return null;if(editing())return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
+const grab=([x,y])=>{if(ed)return edGrab([x,y]);if(run||!S||M().phase==="done"||(NET&&(!seat||waiting()||awaiting)))return null;if(editing())return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
  if(o){if(near(clockAt(o),[x,y],reach))return{clock:1,i:S.sel,y0:y,t0:o.t};
   // Any point, the last one included, can be dragged; drawing anywhere else extends the route.
   for(let j=o.route.length-1;j>=0;j--)if(near(o.route[j],[x,y],reach*.8))return{wp:j,i:S.sel,x0:x,y0:y,moved:0,del:0}}
@@ -684,7 +696,7 @@ const rdp=(p,e)=>{if(p.length<3)return p;const a=p[0],b=p[p.length-1],dx=b[0]-a[
 const simplify=(p,max)=>{if(max<2)return[p[p.length-1]];let e=14,r=rdp(p,e);while(r.length>max){e*=1.5;r=rdp(p,e)}return r};
 const length=p=>p.reduce((a,q,i)=>i?a+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
 // The clock works like a knob: drag up to wait longer, down to wait less (full range over 600 chart units).
-const move=e=>{const[x,y]=at(e),o=mine()[S.sel];if(editing()){moveDefence(x,y);return}
+const move=e=>{const[x,y]=at(e);if(ed){edMove(x,y);return}const o=mine()[S.sel];if(editing()){moveDefence(x,y);return}
  if(drag.clock)put({t:drag.t0+(drag.y0-y)/3});
  else if(drag.pad)put({x:x+drag.dx});
  else if(drag.wp!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;o.route[drag.wp]=[cx(x),cy(y),o.route[drag.wp][2]];drag.del=onNeighbour(o,drag.wp);predict();draw()}
@@ -692,12 +704,12 @@ const move=e=>{const[x,y]=at(e),o=mine()[S.sel];if(editing()){moveDefence(x,y);r
   // Drawing back over the stroke still being drawn trims it to there.
   const cut=drag.pts.findIndex((q,i)=>i<drag.pts.length-6&&Math.hypot(x-q[0],y-q[1])<10);if(cut>=0){drag.pts.length=cut+1;draw();return}
   const q=drag.pts[drag.pts.length-1];if(Math.hypot(x-q[0],y-q[1])>6){drag.pts.push([x,y]);draw()}}};
-cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
+cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;if(ed){edDrag=g;cv.setPointerCapture(e.pointerId);return}cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
 cv.addEventListener("pointermove",e=>{if(drag)move(e);else{const g=grab(at(e));cv.style.cursor=!g?"":g.clock?"ns-resize":g.draw?"crosshair":"grab"}});
 const tapWait=w=>{w[2]=WAITS[(WAITS.indexOf(w[2])+1)%WAITS.length]};
 // Is point j sitting on the point before or after it (or on the drone, for the first point)? Then releasing deletes it.
 const onNeighbour=(o,j)=>{const w=o.route[j],nb=[j>0?o.route[j-1]:[o.x,BASE],o.route[j+1]].filter(Boolean);return nb.some(n=>Math.hypot(n[0]-w[0],n[1]-w[1])<reachOf()*.6)};
-const drop=()=>{if(!drag)return;const d=drag,o=mine()[S.sel];drag=null;cv.style.cursor="";if(editing()){dropDefence(d);return}
+const drop=()=>{if(!drag)return;const d=drag;drag=null;cv.style.cursor="";if(ed){edDrag=null;edDrop(d);return}const o=mine()[S.sel];if(editing()){dropDefence(d);return}
  const j=d.wp;
  if(j!==undefined&&!d.moved){tapWait(o.route[j]);const w=o.route[j][2];note(w?`Point ${j+1} now waits ${secs(w)}.`:`Point ${j+1} no longer waits.`)}
  // A point dropped onto a neighbour (or onto the drone, for the first point) is deleted.
@@ -740,7 +752,7 @@ let prev=0,acc=0;
 const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast*pace();prev=t;const n=Math.floor(acc);acc-=n;run.n=n;const d=n?advance(run,n):0;
  if(d&1&&run.focus!=null&&run.focus<run.list.length-1){nextPass();draw();requestAnimationFrame(frame)}else if(d&1)over(d);else{draw();requestAnimationFrame(frame)}};
 
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;if(ed&&edClick(b,d))return;if(ed)return;
  if(d.tool){tool=d.tool;if(pendingDoor>=0){M().defence.traps.splice(pendingDoor,1);pendingDoor=-1}pick=-1;all()}
  else if(d.pick){pick=+d.pick;ui();draw()}
  else if(b.id==="rmtrap"){const before=JSON.stringify(M().defence.traps);removeTrap(pick);if(M().phase==="revise"&&changes()>CHANGES){M().defence.traps=JSON.parse(before);note("You've used both changes for this round.")}all()}
@@ -775,9 +787,9 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
   if(won||m.round>=ROUNDS)m.phase="done";else{m.round++;m.recon=[];m.phase="revise";m.roundStart=JSON.parse(JSON.stringify(m.defence.traps))}
   save();startRun(list,1,round)}});
 document.addEventListener("input",e=>{const k=e.target.dataset.k;if(k)set(k,+e.target.value)});
-$("level").innerHTML=LV.map((n,i)=>`<option value="${i}">${n}</option>`).join("");
+
 $("level").addEventListener("change",e=>{if(NET){wsSend({t:"level",level:+e.target.value});return}S.level=+e.target.value;S.sel=0;pick=pendingDoor=-1;recall();all()});
-const ok=s=>s&&Array.isArray(s.m)&&s.m.length===LV.length;
+const ok=s=>s&&Array.isArray(s.m)&&s.m.length>=BUILTIN;
 // --- LAN: talking to the server ---
 const wsSend=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
 const token=()=>{try{let t=sessionStorage.getItem("pul-token");if(!t){t=Math.random().toString(36).slice(2);sessionStorage.setItem("pul-token",t)}return t}catch{return"anon"}};
@@ -818,19 +830,188 @@ const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}:
  // Back after a reload or a drop: take the same seat in the same room.
  ws.onopen=()=>{if(stale)return;let s=null,r=null;try{s=sessionStorage.getItem("pul-seat");r=sessionStorage.getItem("pul-room")}catch{}if(s&&r){seat=s;room=r;wsSend({t:"join",room:r,seat:s,token:token()})}};
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
+// Measure building l: how many pieces it uses, where its core starts, what its own hazards are worth, its entrances.
+const measure=l=>{loadWorld(0,0xffffffff,l);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
+  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0);
+  // The street-side wall is the public shell below the middle; its solid stretches leave the entrances between them.
+  const pub=E.known(0)>>>0,wall=ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600&&p.up&&!p.a).sort((a,b)=>a.x-b.x),ey=Math.max(...ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y));
+  LEVEL_ENTRY[l]=[];let at=0;for(const p of wall){if(p.x>at+1)LEVEL_ENTRY[l].push([at,p.x,ey]);at=Math.max(at,p.x+p.w)}if(at<999)LEVEL_ENTRY[l].push([at,1000,ey])};
+// After designed buildings change: rebuild the building list, measure them, and give each a match slot.
+const registerCustoms=()=>{LV=[...BUILTIN_LV,...customs.map(c=>c.name)];ROOMS=[...BUILTIN_ROOMS,...customs.map(c=>c.rooms||[])];
+ for(let l=BUILTIN;l<LV.length;l++)measure(l);LEVEL_N.length=LEVEL_CORE.length=LEVEL_VALUE.length=LEVEL_ENTRY.length=LV.length;
+ while(S.m.length<LV.length)S.m.push(fresh());S.m.length=LV.length;if(S.level>=LV.length)S.level=0;levelOptions()};
+// The building menu. Designed buildings live in this browser only, so LAN play offers the built-in ones.
+const levelOptions=()=>{$("level").innerHTML=LV.map((n,i)=>NET&&i>=BUILTIN?"":`<option value="${i}">${n.replace(/</g,"&lt;")}${i>=BUILTIN?" (yours)":""}</option>`).join("");if(S)$("level").value=S.level};
+// --- Level editor: design a whole building: entrances in the street-side wall, walls, drywall, fixtures, room
+// names and where the core starts. Every edit is checked with a drone-sized flood fill from the street, and an edit
+// that would seal off any part of the building, or the core, is refused. The defender's turn stays traps only.
+let ed=null,edDrag=null;
+const SHELL=1100,EDMAX=24,SEALED=30,ER=14;
+const snap=v=>Math.round(v/10)*10,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const blankDesign=()=>({name:"",core:[500,220],doors:[{x:450,w:100,g:0}],walls:[],rooms:[]});
+// A design becomes simulation pieces: the core, the public shell (top, sides, and the street-side wall around its
+// entrances, windows being breakable glass), then the interior.
+const compile=d=>{const ps=[[6,d.core[0],d.core[1],0,0,110,0,1],[1,0,0,1000,20,0,0,1],[1,0,20,20,SHELL-20,0,0,1],[1,980,20,20,SHELL-20,0,0,1]];
+ let at=0;for(const e of[...d.doors].sort((a,b)=>a.x-b.x)){if(e.x>at)ps.push([1,at,SHELL,e.x-at,20,0,0,1]);if(e.g)ps.push([1,e.x,SHELL,e.w,20,14,0,1]);at=e.x+e.w}
+ if(at<1000)ps.push([1,at,SHELL,1000-at,20,0,0,1]);
+ const pub=(2**ps.length-2)>>>0;
+ for(const w of d.walls)ps.push([1,w.x,w.y,w.w,w.h,w.a||0,0,1]);
+ return{pieces:ps,pub}};
+// Where a drone fits, on a 10-unit grid: free of unbreakable walls by its radius. Breakable walls and glass count
+// as open, since a breacher gets through them (the same rule the defender's check uses).
+const GX=97,GY=117,gx=i=>20+i*10,gy=j=>20+j*10;
+const survey=d=>{const{pieces:ps}=compile(d),block=new Uint8Array(GX*GY);
+ for(const[k,px,py,w,h,a]of ps){if(k!==1||a)continue;
+  for(let j=Math.max(0,Math.floor((py-ER-20)/10));j<=Math.min(GY-1,Math.ceil((py+h+ER-20)/10));j++)for(let i=Math.max(0,Math.floor((px-ER-20)/10));i<=Math.min(GX-1,Math.ceil((px+w+ER-20)/10));i++){
+   const x=gx(i),y=gy(j),nx=clamp(x,px,px+w),ny=clamp(y,py,py+h);if((x-nx)**2+(y-ny)**2<ER*ER)block[j*GX+i]=1}}
+ const reach=new Uint8Array(GX*GY),q=[];for(let i=0;i<GX;i++){const c=(GY-1)*GX+i;if(!block[c]){reach[c]=1;q.push(c)}}
+ const fill=(seen,q)=>{while(q.length){const c=q.pop(),i=c%GX,j=(c-i)/GX;for(const n of[i>0?c-1:-1,i<GX-1?c+1:-1,j>0?c-GX:-1,j<GY-1?c+GX:-1])if(n>=0&&!block[n]&&!seen[n]){seen[n]=1;q.push(n)}}};
+ fill(reach,q);
+ // Sealed: a pocket of free floor inside the building that no drone reaches (slivers under 30 cells don't count).
+ const seen=reach.slice(),sealed=[];
+ for(let c=0;c<GX*GY;c++){if(block[c]||seen[c]||gy((c-c%GX)/GX)>=SHELL)continue;const part=[c];seen[c]=1;const st=[c];
+  while(st.length){const a=st.pop(),i=a%GX,j=(a-i)/GX;for(const n of[i>0?a-1:-1,i<GX-1?a+1:-1,j>0?a-GX:-1,j<GY-1?a+GX:-1])if(n>=0&&!block[n]&&!seen[n]){seen[n]=1;st.push(n);part.push(n)}}
+  if(part.length>=SEALED)sealed.push(...part)}
+ const[cx0,cy0]=d.core;let core=false;
+ for(let c=0;c<GX*GY&&!core;c++)if(reach[c]&&(gx(c%GX)-cx0)**2+(gy((c-c%GX)/GX)-cy0)**2<45*45)core=true;
+ const inWall=ps.some(([k,px,py,w,h,a])=>k===1&&!a&&cx0>px-20&&cx0<px+w+20&&cy0>py-20&&cy0<py+h+20);
+ return{reach,sealed,core:core&&!inWall,n:ps.length,open:d.doors.some(e=>!e.g)}};
+// What's wrong with a design, worst first; empty when it can be saved (apart from its name).
+const problems=s=>[...(!s.open?["Leave at least one open doorway: recon drones can't break glass."]:[]),
+ ...(s.sealed.length?["That would seal off part of the building: every room needs a way in. Leave a gap of at least 40."]:[]),
+ ...(!s.core?["No drone could reach the heat core there."]:[]),
+ ...(s.n>EDMAX?[`A building has room for ${EDMAX} pieces (shell included), so the defender keeps room for traps.`]:[])];
+// Try an edit: kept if the building stays fully reachable, refused (and shown in carmine) if not.
+const edTry=(next,msg)=>{const s=survey(next),err=problems(s);if(err.length){note(err[0]+" Not changed.");ed.bad={d:next,s,until:performance.now()+1600};edAnim();return false}
+ ed.hist.push(JSON.stringify(ed.d));if(ed.hist.length>60)ed.hist.shift();ed.d=next;ed.s=s;ed.dirty=1;note(msg);return true};
+const edAnim=()=>{const f=()=>{if(!ed)return;draw();if(ed.bad&&performance.now()<ed.bad.until)requestAnimationFrame(f);else if(ed.bad){ed.bad=null;draw()}};requestAnimationFrame(f)};
+const clone=d=>JSON.parse(JSON.stringify(d));
+// Shapes from a drag. A wall lies along the drag's longer direction, 20 thick; everything snaps to 10.
+const wallFrom=(g,a)=>{const dx=g.x1-g.x0,dy=g.y1-g.y0;
+ if(Math.abs(dx)>=Math.abs(dy)){const x=clamp(snap(Math.min(g.x0,g.x1)),20,980),x2=clamp(snap(Math.max(g.x0,g.x1)),20,980);return x2-x>=40?{x,y:clamp(snap(g.y0)-10,20,SHELL-20),w:x2-x,h:20,a}:null}
+ const y=clamp(snap(Math.min(g.y0,g.y1)),20,SHELL),y2=clamp(snap(Math.max(g.y0,g.y1)),20,SHELL);return y2-y>=40?{x:clamp(snap(g.x0)-10,20,960),y,w:20,h:y2-y,a}:null};
+const boxFrom=g=>{const x=clamp(snap(Math.min(g.x0,g.x1)),20,980),y=clamp(snap(Math.min(g.y0,g.y1)),20,SHELL),x2=clamp(snap(Math.max(g.x0,g.x1)),20,980),y2=clamp(snap(Math.max(g.y0,g.y1)),20,SHELL);
+ return x2-x>=40&&y2-y>=40?{x,y,w:x2-x,h:y2-y,a:0,f:1}:null};
+const doorFrom=(g,glass)=>{let x=snap(Math.min(g.x0,g.x1)),w=snap(Math.max(g.x0,g.x1))-x;if(w<40){w=100;x=snap(g.x0-50)}w=Math.min(w,300);x=clamp(x,20,980-w);return{x,w,g:glass}};
+const doorClash=(d,e,skip)=>d.doors.some((o,i)=>i!==skip&&e.x<o.x+o.w+20&&o.x<e.x+e.w+20);
+const TOOLS={select:["Select","Tap a piece to select it and drag it to move it. Drag it onto the street, or press Delete, to remove it. The heat core can be dragged with any tool."],
+ wall:["Wall","Drag to draw a wall, 20 thick, along the drag's longer direction. Leave gaps of at least 40 for doorways: a wall that would close off any part of the building is refused."],
+ drywall:["Drywall","A wall a breacher can break (strength 22). Drones can't pass it until it's broken, but it never seals a room off."],
+ fixture:["Fixture","Drag a box: a counter, a bed, a pillar. Solid, like a wall; drones have to go round it."],
+ door:["Entrance","Drag along the street-side wall to open a doorway there, or tap it for one 100 wide. Every building needs at least one open doorway."],
+ glass:["Window","Like an entrance, but glass: a breacher breaks it (strength 14); recon drones can't get through."],
+ room:["Room name","Type a name, then tap the blueprint where it goes. The attacker sees it once a drone has been near."]};
+const edHit=(x,y)=>{const d=ed.d;if(near(d.core,[x,y],reachOf()))return{core:1};
+ for(let i=d.rooms.length-1;i>=0;i--){const[n,rx,ry]=d.rooms[i];if(Math.abs(x-rx)<Math.max(40,n.length*9)&&Math.abs(y-ry)<20)return{room:i}}
+ for(let i=d.walls.length-1;i>=0;i--)if(inBox(d.walls[i],x,y,12))return{wall:i};
+ for(let i=d.doors.length-1;i>=0;i--){const e=d.doors[i];if(x>=e.x-10&&x<=e.x+e.w+10&&Math.abs(y-SHELL-10)<40)return{door:i}}
+ return null};
+const edGrab=([x,y])=>{const h=edHit(x,y);if(h&&(ed.tool==="select"||h.core))return{...h,move:1,x0:x,y0:y,x1:x,y1:y,moved:0};
+ return{draw:ed.tool,x0:x,y0:y,x1:x,y1:y}};
+// The design after the drag so far, or null when the drag doesn't make anything yet.
+const edNext=g=>{const d=clone(ed.d),dx=g.x1-g.x0,dy=g.y1-g.y0;
+ if(g.move){if(g.core){d.core=[Math.round(clamp(g.x1,40,960)),Math.round(clamp(g.y1,40,SHELL-40))];return d}
+  if(g.room!==undefined){const r=d.rooms[g.room];r[1]=Math.round(clamp(r[1]+dx,40,960));r[2]=Math.round(clamp(r[2]+dy,30,SHELL-20));return d}
+  if(g.wall!==undefined){const w=d.walls[g.wall],o=ed.d.walls[g.wall];w.x=clamp(o.x+snap(dx),20,980-o.w);w.y=clamp(o.y+snap(dy),20,SHELL-o.h);return d}
+  if(g.door!==undefined){const e=d.doors[g.door],o=ed.d.doors[g.door];e.x=clamp(o.x+snap(dx),20,980-o.w);return doorClash(d,e,g.door)?null:d}}
+ if(g.draw==="wall"||g.draw==="drywall"){const w=wallFrom(g,g.draw==="drywall"?22:0);if(!w)return null;d.walls.push(w);return d}
+ if(g.draw==="fixture"){const b=boxFrom(g);if(!b)return null;d.walls.push(b);return d}
+ if((g.draw==="door"||g.draw==="glass")&&g.y0>SHELL-60){const e=doorFrom(g,g.draw==="glass"?1:0);if(doorClash(d,e,-1))return null;d.doors.push(e);return d}
+ return null};
+const edMove=(x,y)=>{const g=edDrag;g.x1=x;g.y1=y;if(g.move&&!g.moved&&Math.hypot(x-g.x0,y-g.y0)<10)return;if(g.move)g.moved=1;
+ g.next=edNext(g);g.s=g.next&&survey(g.next);g.err=g.s?problems(g.s):[];draw()};
+const edRemove=(h,msg)=>{const d=clone(ed.d);if(h.wall!==undefined)d.walls.splice(h.wall,1);else if(h.door!==undefined)d.doors.splice(h.door,1);else if(h.room!==undefined)d.rooms.splice(h.room,1);else return;
+ if(edTry(d,msg||"Removed."))ed.sel=null};
+const edDrop=g=>{const what=g.wall!==undefined?(ed.d.walls[g.wall].f?"Fixture":ed.d.walls[g.wall].a?"Drywall":"Wall"):g.door!==undefined?(ed.d.doors[g.door].g?"Window":"Entrance"):g.room!==undefined?"Room name":"Heat core";
+ if(g.move&&!g.moved){ed.sel=g.core?null:g;if(!g.core)note(`${what} selected. Drag it to move it; Delete or drag it onto the street to remove it.`)}
+ else if(g.move&&!g.core&&g.y1>SHELL+50&&g.door===undefined)edRemove(g,`${what} removed.`);
+ else if(g.move){if(!g.next)note(g.door!==undefined?"Entrances need at least 20 of wall between them.":"Not moved.");else if(edTry(g.next,`${what} moved.`)&&!g.core)ed.sel={...g}}
+ else if(g.draw==="room"){const n=(ed.roomName||"").trim();if(!n)note("Type the room's name first, then tap where it goes.");else if(g.y0>=SHELL)note("Room names go inside the building.");
+  else{const d=clone(ed.d);d.rooms.push([n.slice(0,20),Math.round(g.x0),Math.round(g.y0)]);edTry(d,`“${n}” placed.`);ed.roomName="";ed.sel=null}}
+ else if(!g.next){const t=g.draw;note(t==="door"||t==="glass"?(g.y0>SHELL-60?"Entrances need at least 20 of wall between them.":"Entrances go in the street-side wall: drag along the bottom wall."):t==="fixture"?"Drag a bigger box: at least 40 × 40.":t==="select"?"":"Drag further: a wall must be at least 40 long.");ed.sel=null}
+ else{const t=g.draw,n=TOOLS[t][0];if(edTry(g.next,`${n} added.`))ed.sel=t==="door"||t==="glass"?{door:g.next.doors.length-1}:{wall:g.next.walls.length-1}}
+ ui();draw()};
+const edSel=()=>{const s=ed.sel,d=ed.d;if(!s)return null;if(s.wall!==undefined)return d.walls[s.wall]&&{k:"wall",o:d.walls[s.wall]};if(s.door!==undefined)return d.doors[s.door]&&{k:"door",o:d.doors[s.door]};if(s.room!==undefined)return d.rooms[s.room]&&{k:"room",o:d.rooms[s.room]};return null};
+// The editor's own view: the original blueprint, the floor drones can reach tinted orange, sealed pockets in carmine.
+const drawEditor=()=>{C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,SHELL+20,1000,80);C.globalAlpha=1;
+ const g=edDrag&&edDrag.next?edDrag:null,bad=ed.bad,d=bad?bad.d:g?g.next:ed.d,s=bad?bad.s:g?g.s:ed.s,wrong=bad||(g&&g.err.length);
+ C.fillStyle=P.sun;C.globalAlpha=.09;for(let c=0;c<GX*GY;c++)if(s.reach[c]){const y=gy((c-c%GX)/GX);if(y<SHELL)C.fillRect(gx(c%GX)-5,y-5,10,10)}
+ C.fillStyle=P.red;C.globalAlpha=.32;for(const c of s.sealed)C.fillRect(gx(c%GX)-5,gy((c-c%GX)/GX)-5,10,10);C.globalAlpha=1;
+ C.font="700 22px Archivo,sans-serif";C.fillStyle=P.ref;C.textAlign="center";C.textBaseline="middle";C.fillText("STREET",500,SHELL+50);
+ const{pieces:ps}=compile(d);
+ for(const[k,x,y,w,h,a]of ps.slice(1)){if(k!==1)continue;if(a){hatch(x,y,w,h,a===14?P.soft:P.line,a===14?8:10,a!==14);C.strokeStyle=P.line;C.lineWidth=3;C.strokeRect(x,y,w,h)}else{C.fillStyle=P.line;C.fillRect(x,y,w,h)}}
+ for(const w of d.walls)if(w.f){C.fillStyle=P.soft;C.fillRect(w.x,w.y,w.w,w.h);if(w.w>=80&&w.h>=40)text("fixture",w.x+w.w/2,w.y+w.h/2,P.paper,16,1)}
+ for(const e of d.doors)if(!e.g){C.save();C.strokeStyle=P.line;C.lineWidth=3;C.setLineDash([10,8]);C.strokeRect(e.x,SHELL,e.w,20);C.restore();text("entrance",e.x+e.w/2,SHELL-22,P.line,15,1)}
+ else text("window",e.x+e.w/2,SHELL-22,P.soft,15,1);
+ for(const[n,x,y]of d.rooms)text(n,x,y,P.ref,20);
+ const[cx0,cy0]=d.core;C.strokeStyle=P.red;C.lineWidth=3;[44,70,96].forEach((r,j)=>{C.globalAlpha=1-j*.25;C.beginPath();C.arc(cx0,cy0,r,0,7);C.stroke()});C.globalAlpha=1;C.fillStyle=P.red;C.beginPath();C.arc(cx0,cy0,20,0,7);C.fill();
+ text("heat core starts here",cx0,cy0+(cy0<130?72:-66),P.line,18);
+ // The piece being drawn or moved, and the selection.
+ const ring=(r,c)=>{C.save();C.strokeStyle=c;C.lineWidth=4;C.setLineDash([6,6]);C.strokeRect(r.x-8,r.y-8,r.w+16,r.h+16);C.restore()};
+ const box=h=>!h?null:h.wall!==undefined?d.walls[h.wall]:h.door!==undefined&&d.doors[h.door]?{x:d.doors[h.door].x,y:SHELL,w:d.doors[h.door].w,h:20}:h.room!==undefined&&d.rooms[h.room]?{x:d.rooms[h.room][1]-60,y:d.rooms[h.room][2]-16,w:120,h:32}:null;
+ if(g&&g.draw){const t=g.draw,r=t==="door"||t==="glass"?{x:d.doors[d.doors.length-1].x,y:SHELL,w:d.doors[d.doors.length-1].w,h:20}:d.walls[d.walls.length-1];ring(r,wrong?P.red:P.sun);
+  text(`${Math.max(r.w,r.h)}${t==="fixture"?" × "+Math.min(r.w,r.h):""}`,r.x+r.w/2,r.y-24,wrong?P.red:P.line,16,1)}
+ else if(edDrag&&edDrag.draw&&!edDrag.next&&edDrag.draw!=="room"&&edDrag.draw!=="select"){C.save();C.strokeStyle=P.soft;C.lineWidth=3;C.setLineDash([4,6]);C.beginPath();C.moveTo(edDrag.x0,edDrag.y0);C.lineTo(edDrag.x1,edDrag.y1);C.stroke();C.restore()}
+ const sb=box(g&&g.move?g:ed.sel);if(sb)ring(sb,wrong?P.red:P.sun);
+ if(wrong){const m=bad?problems(bad.s)[0]:g.err[0];C.save();C.font="700 22px Archivo,sans-serif";const w=Math.min(960,C.measureText(m).width+30);C.fillStyle=P.paper;C.globalAlpha=.92;C.fillRect(500-w/2,SHELL-86,w,40);C.restore();text(m.split(":")[0],500,SHELL-66,P.red,18)}};
+const okLine=(good,t,id="")=>`<li ${id?`id="${id}"`:""}><span class="${good?"ok":"no"}">${good?"✓":"✗"}</span><span>${t}</span></li>`;
+const uiEditor=()=>{const d=ed.d,s=ed.s,err=problems(s),sel=edSel();
+ for(const id of["fast","mode","reset"])$(id).style.display="none";$("level").disabled=true;$("design").hidden=true;
+ $("budget").textContent=`Level editor · ${s.n} of ${EDMAX} pieces`;$("add").style.display="";$("stats").style.display="none";$("stats").innerHTML="";
+ $("add").innerHTML=Object.entries(TOOLS).map(([k,[n]])=>`<button data-edtool="${k}" aria-pressed="${ed.tool===k}">${n}</button>`).join("");
+ $("mineh").textContent=customs.length?"Your buildings":"";
+ $("mine").innerHTML=customs.length?customs.map((c,i)=>`<button class="chip" data-edopen="${i}" aria-pressed="${ed.i===i}">${c.name.replace(/</g,"&lt;")}</button>`).join("")+`<button class="chip" data-edopen="-1" aria-pressed="${ed.i<0}">+ New building</button>`:"";
+ const label=sel?sel.k==="wall"?(sel.o.f?"Fixture":sel.o.a?"Drywall":"Wall"):sel.k==="door"?(sel.o.g?"Window":"Entrance"):`Room name “${sel.o[0]}”`:"";
+
+ $("edit").innerHTML=`<p>${TOOLS[ed.tool][1]}</p>`
+  +(ed.tool==="room"?`<div class="newroom"><input id="edroom" maxlength="20" placeholder="Room name, then tap the blueprint" aria-label="Room name" value="${(ed.roomName||"").replace(/"/g,"&quot;")}"></div>`:"")
+  +(sel?`<div class="row"><b style="align-self:center">${label}</b><button id="edrm">Remove</button>${sel.k==="wall"&&!sel.o.f?`<button id="edflip">${sel.o.a?"Make it solid":"Make it drywall"}</button>`:""}${sel.k==="door"?`<button id="edflip">${sel.o.g?"Make it a doorway":"Make it glass"}</button>`:""}</div>`:"")
+  +`<div class="newroom"><input id="edname" maxlength="24" placeholder="Building name" aria-label="Building name" value="${d.name.replace(/"/g,"&quot;")}"></div>`
+  +`<ul class="checks">${okLine(s.open,"At least one open doorway from the street")+okLine(!s.sealed.length,"Every part of the building can be reached")+okLine(s.core,"The heat core can be reached")+okLine(s.n<=EDMAX,`${s.n} of ${EDMAX} pieces, leaving the defender room for ${32-s.n} trap pieces`)+okLine(!!d.name.trim(),"Named","ednamed")}</ul>`
+  +`<div class="row"><button id="edundo" ${ed.hist.length?"":"disabled"}>Undo</button><button id="edquit">${ed.dirty?"Discard and leave":"Leave editor"}</button>${ed.i>=0?`<button id="eddel">${ed.delArmed?"Press again to delete":"Delete building"}</button>`:""}<button id="edexp">Export</button><button id="edimp">Import</button></div>`
+  +(ed.io?`<textarea id="edio" rows="5" aria-label="Building as text" placeholder="Paste a building here, then press Import">${ed.io==="out"?JSON.stringify(d).replace(/</g,"&lt;"):""}</textarea>`:"");
+ $("go").textContent=ed.i>=0?"Save changes":"Save building";$("go").disabled=!!err.length||!d.name.trim();
+ $("out").innerHTML=`<h2>Designing a building</h2><p>Both players see the outer walls and entrances; everything you draw inside is what the attacker's drones have to map. The floor drones can reach is tinted orange. Walls that would close off a room, or the core, are refused as you draw them, so every room needs a doorway at least 40 wide. Drywall and windows can be broken by a breacher, so they never count as sealing. Buildings are saved in this browser and appear in the building list; play over the LAN uses the built-in ones.</p>`};
+const openEditor=i=>{const c=customs[i];ed={i:c?i:-1,d:c?clone(c.design):blankDesign(),tool:"wall",hist:[],sel:null,dirty:0};ed.s=survey(ed.d);edDrag=null;note(c?`Editing ${c.name}.`:"A new building: draw its walls, entrances and rooms.");ui();draw()};
+const closeEditor=()=>{ed=null;edDrag=null;for(const id of["fast","mode"])$(id).style.display="";$("design").hidden=NET;$("level").disabled=false;note("");recall();all()};
+const edSave=()=>{const d=ed.d;if(problems(ed.s).length||!d.name.trim())return;d.name=d.name.trim();const entry={name:d.name,...compile(d),rooms:d.rooms,design:d};let l;
+ if(ed.i>=0){customs[ed.i]=entry;l=BUILTIN+ed.i;S.m[l]=fresh()}else{customs.push(entry);l=BUILTIN+customs.length-1}
+ saveCustoms();registerCustoms();S.level=l;S.m[l]=fresh();S.sel=0;pick=pendingDoor=-1;$("level").value=l;const n=d.name;closeEditor();note(`${n} saved. It's in the building list; the defender sets it up first.`)};
+const edDelete=()=>{if(!ed.delArmed){ed.delArmed=1;ui();return}const i=ed.i,l=BUILTIN+i;customs.splice(i,1);S.m.splice(l,1);if(S.level===l)S.level=0;else if(S.level>l)S.level--;saveCustoms();registerCustoms();closeEditor();note("Building deleted.")};
+// Imported text is checked like any edit: it has to be a building every drone can get round.
+const edImport=()=>{let o;try{o=JSON.parse($("edio").value)}catch{note("That isn't a building: paste the text from Export.");return}
+ const num=v=>Number.isFinite(+v)?Math.round(+v):0;
+ try{const d={name:String(o.name||"").slice(0,24),core:[num(o.core[0]),num(o.core[1])],doors:o.doors.slice(0,8).map(e=>({x:num(e.x),w:clamp(num(e.w),40,300),g:e.g?1:0})),
+  walls:o.walls.slice(0,EDMAX).map(w=>({x:clamp(num(w.x),0,1000),y:clamp(num(w.y),0,SHELL),w:clamp(num(w.w),10,1000),h:clamp(num(w.h),10,SHELL),a:w.a?22:0,...(w.f?{f:1,a:0}:{})})),
+  rooms:(o.rooms||[]).slice(0,16).map(r=>[String(r[0]).slice(0,20),num(r[1]),num(r[2])])};
+  if(edTry(d,"Building imported. Save it to add it to the list.")){ed.io=null;ed.sel=null}}catch{note("That isn't a building: paste the text from Export.")}};
+const edClick=(b,d)=>{if(d.edtool){ed.tool=d.edtool;ed.sel=null;ui();draw();return true}
+ if(d.edopen!==undefined){if(ed.dirty&&!ed.leaveArmed){ed.leaveArmed=1;note("Unsaved changes: press again to drop them.");return true}openEditor(+d.edopen);return true}
+ const id=b.id;if(id==="go"){edSave();return true}
+ if(id==="edundo"){if(ed.hist.length){ed.d=JSON.parse(ed.hist.pop());ed.s=survey(ed.d);ed.sel=null;note("Undone.")}}
+ else if(id==="edquit")closeEditor();
+ else if(id==="eddel"){edDelete();return true}
+ else if(id==="edrm"&&ed.sel)edRemove(ed.sel);
+ else if(id==="edflip"&&ed.sel){const n=clone(ed.d),s=ed.sel;if(s.wall!==undefined){const w=n.walls[s.wall];w.a=w.a?0:22;edTry(n,w.a?"Now drywall: a breacher can break it.":"Now a solid wall.")}else if(s.door!==undefined){const e=n.doors[s.door];e.g=e.g?0:1;edTry(n,e.g?"Now a window.":"Now an open doorway.")}}
+ else if(id==="edexp")ed.io=ed.io==="out"?null:"out";
+ else if(id==="edimp"){if(ed.io==="in"&&$("edio").value.trim())edImport();else ed.io="in"}
+ else return false;
+ if(id!=="eddel")ed.delArmed=0;ui();draw();return true};
+document.addEventListener("input",e=>{if(!ed)return;if(e.target.id==="edname"){ed.d.name=e.target.value;ed.dirty=1;$("go").disabled=!!problems(ed.s).length||!ed.d.name.trim();const li=$("ednamed");if(li)li.outerHTML=okLine(!!ed.d.name.trim(),"Named","ednamed")}else if(e.target.id==="edroom")ed.roomName=e.target.value});
+document.addEventListener("keydown",e=>{if(!ed||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+ if((e.key==="Delete"||e.key==="Backspace")&&ed.sel){e.preventDefault();edRemove(ed.sel);ui();draw()}
+ else if(e.key==="z"&&(e.ctrlKey||e.metaKey)&&ed.hist.length){e.preventDefault();ed.d=JSON.parse(ed.hist.pop());ed.s=survey(ed.d);ed.sel=null;note("Undone.");ui();draw()}});
+$("design").addEventListener("click",()=>{if(run||NET)return;openEditor(S.level>=BUILTIN?S.level-BUILTIN:-1)});
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}
  // The first five buildings keep their places; saves from before the five new arenas just gain them.
  if(!NET&&Array.isArray(s?.m)&&s.m.length===5)s.m.push(...LV.slice(5).map(fresh));
  if(Array.isArray(s?.m))for(const m of s.m){m.round??=1;m.past??=[]}
  // Measure each building: how many pieces it uses and where its core starts.
- S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
-  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0);
-  // The street-side wall is the public shell below the middle; its solid stretches leave the entrances between them.
-  const pub=E.known(0)>>>0,wall=ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600&&p.up&&!p.a).sort((a,b)=>a.x-b.x),ey=Math.max(...ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y));
-  LEVEL_ENTRY[l]=[];let at=0;for(const p of wall){if(p.x>at+1)LEVEL_ENTRY[l].push([at,p.x,ey]);at=Math.max(at,p.x+p.w)}if(at<999)LEVEL_ENTRY[l].push([at,1000,ey])});
+ loadCustoms();LV=[...BUILTIN_LV,...customs.map(c=>c.name)];ROOMS=[...BUILTIN_ROOMS,...customs.map(c=>c.rooms||[])];
+ S={level:0,m:[]};LV.forEach((_,l)=>measure(l));
  try{mode=+(localStorage.getItem("pul-mode")||0)%3}catch{}$("mode").textContent=MODES[mode];
- S=ok(s)&&!NET?s:start();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
+ S=ok(s)&&!NET?s:start();registerCustoms();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
 window.claude?.hot?.snapshot?.(()=>S);
 if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data);
 }
