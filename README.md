@@ -19,6 +19,13 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 - `cli/`: headless matches. `cargo run --release -p cli 12000` measures how often random launches win.
 - `web/index.src.html`: the page. `./build.sh` builds the workspace and the WASM, then writes `web/index.html`.
 
+## Play over a LAN
+
+    ./build.sh
+    cargo run --release -p server
+
+The server prints its address (port 8787, or set `PORT`). Both players open it in a browser on the same network and pick a side. The defence and the recon flights stay on the server: the attacker's browser only receives what its drones saw. Once the attack is committed, the whole match is revealed and both browsers play the attack out. Opening `web/index.html` directly still plays on one device.
+
 ## Check that native and WASM agree
 
     cargo run --release -p cli --bin trace > trace.txt
@@ -28,7 +35,7 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 
 - Defences built by the defender, in place of the fixed apartment layout. `levels.rs` already uses the shape a built defence will have.
 - Rounds where both players commit in secret, then the simulation runs. Still to decide: what happens if nobody reaches the core, and what carries over between rounds.
-- A second player and the server (Axum, Tokio, WebSockets), LAN discovery, React and TypeScript. Each player's secret choices must stay on the server.
+- Finding the server automatically on the LAN (for now, type the printed address), several matches at once, React and TypeScript.
 - Collisions between objects.
 
 ## Possible expansion: first-person blind run
