@@ -4,7 +4,7 @@ Prototype of a two-player game set in an apartment. Both players see the outer w
 
 A match runs in five steps:
 
-1. Defence: the defender picks where the heat core sits and spends 100 points on traps: sentries (30), weak floors that hold 3 (15) and door traps, a door left open in a doorway plus a plate that slams it shut (25). The building's walls are fixed. Commit is blocked unless some drone could still reach the core. Then the device is passed to the attacker (two players on one device for now). Buildings: the apartment, Studio 04, Two-bedroom flat, Courtyard house, Hotel wing.
+1. Defence: the defender picks where the heat core sits and spends 100 points on traps: sentries (30), weak floors that hold 3 (15) and door traps, a door left open in a doorway plus a plate that slams it shut (25). The building's walls are fixed. Commit is blocked unless some drone could still reach the core. Then the device is passed to the attacker (two players on one device for now). A building's own hazards (sentries, plates with their doors, weak floors) count against that budget at the same prices, so the apartment's defender has 24 to spend, the bathhouse's 75 and the bus depot's 81; breakable walls are free because they help the attacker. Buildings: the apartment, Studio 04, Two-bedroom flat, Courtyard house, Hotel wing, and from the POST-U-LATE-Arenas package Covered market, Municipal archive, Old bathhouse, Cinema 17 and Bus depot.
 2. Recon: the attacker gets three recon drones and sends them in one at a time. Each has a 12-second battery and a camera that sees a 90-degree cone in the direction it moves; hovering at a waypoint pans the camera all the way round.
 3. Revision: whatever each drone sees is added to the shared blueprint, and the attacker plans the next route from it. Walls are mapped in 16 stretches, so only the part a camera actually saw is drawn, and the forecast only uses those stretches. Recon drones can spot the core but can't take it.
 4. Commitment: when the drones are used up or the attacker ends recon, they commit one attack plan with the strike team (breacher, runner, anchor, decoy). Every strike drone needs a route. Each run is saved before it plays, so reloading the page mid-run can't undo it.
@@ -18,6 +18,12 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 - `wasm/`: a thin layer that exposes the simulation to a browser.
 - `cli/`: headless matches. `cargo run --release -p cli 12000` measures how often random launches win.
 - `web/index.src.html`: the page. `./build.sh` builds the workspace and the WASM, then writes `web/index.html`.
+
+## Look and playback
+
+The art style is Carbon Copy: ivory paper, indigo ink, fluorescent orange for your own drones and plans, carmine for danger. The defender and the debrief see the original in crisp ink; the attacker's map is a carbon copy that prints darker where several flights saw the same thing, with ink stains where drones were destroyed. Closed doors print as stamps, plates as official seals, sentries as surveying instruments. Committing an attack stamps it, and the debrief is stamped CORE REACHED or REJECTED.
+
+Playback (the button next to Speed): Live plays everything at once; Director slows down around consequential events (sentry fire, a drone drained, a floor giving way, a plate, an EMP, the core) with a caption; Reconstruction replays the run once per drone, showing only what that drone spotted.
 
 ## Play over a LAN
 
