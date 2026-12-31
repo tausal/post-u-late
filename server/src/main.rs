@@ -78,19 +78,39 @@ struct Match {
 
 struct Seat { token: String, tx: Option<UnboundedSender<String>> }
 
-/// Seat 0 is the defender, seat 1 the attacker.
-#[derive(Default)]
-struct Room { m: Match, seats: [Option<Seat>; 2], addrs: Vec<String> }
+/// One match. Seat 0 is the defender, seat 1 the attacker.
+struct Room {
+    id: String,
+    name: String,
+    m: Match,
+    seats: [Option<Seat>; 2],
+    addrs: Vec<String>,
+    /// When the last connected player left, so empty rooms can be tidied away.
+    empty_since: Option<std::time::Instant>,
+}
+impl Room {
+    fn online(&self) -> [bool; 2] { [0, 1].map(|i| self.seats[i].as_ref().is_some_and(|s| s.tx.is_some())) }
+}
+/// Rooms nobody has been connected to for this long are removed.
+const EMPTY_ROOM_SECS: u64 = 15 * 60;
 
-type Shared = Arc<Mutex<Room>>;
+/// Every room, plus the browsers in the lobby (not seated anywhere), who get the room list as it changes.
+#[derive(Default)]
+struct Hub {
+    rooms: std::collections::BTreeMap<String, Room>,
+    lobby: Vec<(u64, UnboundedSender<String>)>,
+    addrs: Vec<String>,
+    next: u64,
+}
+
+type Shared = Arc<Mutex<Hub>>;
 
 #[tokio::main]
 async fn main() {
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8787);
     let addrs = lan_addresses(port);
-    let mut room = Room { addrs: addrs.clone(), ..Room::default() };
-    room.m = fresh(0);
-    let app = Router::new().route("/", get(page)).route("/ws", get(socket)).with_state(Arc::new(Mutex::new(room)));
+    let hub = Hub { addrs: addrs.clone(), ..Hub::default() };
+    let app = Router::new().route("/", get(page)).route("/ws", get(socket)).with_state(Arc::new(Mutex::new(hub)));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port in use? set PORT to another one");
     println!("POST-U-LATE LAN server (protocol {PROTOCOL}). Open one of these in a browser on the same network:");
     for a in &addrs { println!("  {a}"); }
@@ -103,7 +123,7 @@ async fn main() {
 const PAGE: &str = include_str!("../../web/index.html");
 /// Bumped whenever the page and server change what they say to each other. The page carries the same number
 /// and tells the player to reload if they differ (a tab left open across a server update).
-const PROTOCOL: u32 = 4;
+const PROTOCOL: u32 = 5;
 
 /// The game page, marked as served by this server so it plays over the network.
 async fn page() -> impl IntoResponse {
@@ -122,60 +142,112 @@ fn lan_addresses(port: u16) -> Vec<String> {
     out
 }
 
-async fn socket(ws: WebSocketUpgrade, State(room): State<Shared>) -> impl IntoResponse {
-    ws.on_upgrade(move |s| client(s, room))
+async fn socket(ws: WebSocketUpgrade, State(hub): State<Shared>) -> impl IntoResponse {
+    ws.on_upgrade(move |s| client(s, hub))
 }
 
-/// One browser. It first sees the lobby, then takes a seat with a token so it can come back after a drop.
-async fn client(socket: WebSocket, room: Shared) {
+/// One browser. It starts in the lobby, where it can create a room or take a side in one; a token lets it take
+/// the same seat back after a drop, and "leave" returns it to the lobby.
+async fn client(socket: WebSocket, hub: Shared) {
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = unbounded_channel::<String>();
     let writer = tokio::spawn(async move {
         while let Some(text) = rx.recv().await { if sink.send(Message::Text(text.into())).await.is_err() { break; } }
     });
-    let _ = tx.send(lobby(&room.lock().unwrap()).to_string());
-    let mut seat: Option<usize> = None;
+    let me_id = { let mut h = hub.lock().unwrap(); h.next += 1; let id = h.next; h.lobby.push((id, tx.clone())); let _ = tx.send(lobby_msg(&mut h).to_string()); id };
+    let mut here: Option<(String, usize)> = None;
     while let Some(Ok(msg)) = stream.next().await {
         let Message::Text(text) = msg else { continue };
         let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-        let mut r = room.lock().unwrap();
-        if v["t"] == "join" {
-            let want = if v["seat"] == "defender" { 0 } else { 1 };
-            let token = v["token"].as_str().unwrap_or("").to_string();
-            let free = match &r.seats[want] { None => true, Some(s) => s.token == token || s.tx.is_none() };
-            if !free { let _ = tx.send(json!({"t": "error", "text": "That side is already taken."}).to_string()); continue; }
-            r.seats[want] = Some(Seat { token, tx: Some(tx.clone()) });
-            seat = Some(want);
-            catch_up(&r, want);
-            broadcast_state(&r);
-            continue;
+        let mut h = hub.lock().unwrap();
+        let err = |e: &str| { let _ = tx.send(json!({"t": "error", "text": e}).to_string()); };
+        match v["t"].as_str().unwrap_or("") {
+            "create" => {
+                let name: String = v["name"].as_str().unwrap_or("").trim().chars().filter(|c| !c.is_control()).take(24).collect();
+                let id = room_code(&h);
+                let name = if name.is_empty() { format!("Room {id}") } else { name };
+                let addrs = h.addrs.clone();
+                h.rooms.insert(id.clone(), Room { id: id.clone(), name, m: fresh(0), seats: [None, None], addrs, empty_since: Some(std::time::Instant::now()) });
+                let _ = tx.send(json!({"t": "created", "room": id}).to_string());
+                broadcast_lobby(&mut h);
+            }
+            "join" => {
+                let id = v["room"].as_str().unwrap_or("").to_string();
+                let want = if v["seat"] == "defender" { 0 } else { 1 };
+                let token = v["token"].as_str().unwrap_or("").to_string();
+                let Some(r) = h.rooms.get_mut(&id) else { err("That room is gone. Pick another or create one."); continue };
+                let free = match &r.seats[want] { None => true, Some(s) => s.token == token || s.tx.is_none() };
+                if !free { err("That side is already taken."); continue; }
+                // Leaving any other seat first: one browser plays one side at a time.
+                if let Some((old, seat)) = here.take() { if let Some(o) = h.rooms.get_mut(&old) { o.seats[seat] = None; broadcast_state(o); } }
+                let r = h.rooms.get_mut(&id).unwrap();
+                r.seats[want] = Some(Seat { token, tx: Some(tx.clone()) });
+                r.empty_since = None;
+                here = Some((id.clone(), want));
+                catch_up(r, want);
+                broadcast_state(r);
+                h.lobby.retain(|(c, _)| *c != me_id);
+                broadcast_lobby(&mut h);
+            }
+            "leave" => {
+                if let Some((id, seat)) = here.take() {
+                    if let Some(r) = h.rooms.get_mut(&id) { r.seats[seat] = None; if r.online() == [false, false] { r.empty_since = Some(std::time::Instant::now()); } broadcast_state(r); }
+                }
+                if !h.lobby.iter().any(|(c, _)| *c == me_id) { h.lobby.push((me_id, tx.clone())); }
+                broadcast_lobby(&mut h);
+            }
+            _ => {
+                let Some((id, me)) = here.clone() else { continue };
+                let Some(r) = h.rooms.get_mut(&id) else { continue };
+                if let Err(e) = handle(r, me, &v) { err(&e); }
+                broadcast_state(r);
+                broadcast_lobby(&mut h);
+            }
         }
-        let Some(me) = seat else { continue };
-        if let Err(e) = handle(&mut r, me, &v) { let _ = tx.send(json!({"t": "error", "text": e}).to_string()); }
-        broadcast_state(&r);
     }
     // Gone: keep the seat for its token, so the same browser can take it back.
-    if let Some(me) = seat {
-        let mut r = room.lock().unwrap();
-        if let Some(s) = r.seats[me].as_mut() { s.tx = None; }
-        broadcast_state(&r);
+    let mut h = hub.lock().unwrap();
+    h.lobby.retain(|(c, _)| *c != me_id);
+    if let Some((id, me)) = here {
+        if let Some(r) = h.rooms.get_mut(&id) {
+            if let Some(s) = r.seats[me].as_mut() { s.tx = None; }
+            if r.online() == [false, false] { r.empty_since = Some(std::time::Instant::now()); }
+            broadcast_state(r);
+        }
     }
+    broadcast_lobby(&mut h);
     writer.abort();
+}
+
+/// A short room code nobody else is using, like "K7QD" (letters and digits that are hard to mix up).
+fn room_code(h: &Hub) -> String {
+    const ABC: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut n = h.next.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    loop {
+        let code: String = (0..4).map(|_| { n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ABC[(n >> 33) as usize % ABC.len()] as char }).collect();
+        if !h.rooms.contains_key(&code) { return code; }
+    }
 }
 
 fn send(r: &Room, seat: usize, v: &Value) {
     if let Some(Some(tx)) = r.seats[seat].as_ref().map(|s| s.tx.as_ref()) { let _ = tx.send(v.to_string()); }
 }
-fn lobby(r: &Room) -> Value {
-    json!({"t": "lobby", "protocol": PROTOCOL, "taken": r.seats.iter().map(|s| s.as_ref().is_some_and(|s| s.tx.is_some())).collect::<Vec<_>>(),
-           "addrs": r.addrs, "level": r.m.level, "phase": r.m.phase.name()})
+/// The room list everyone in the lobby sees. Rooms nobody has been in for a while are removed first.
+fn lobby_msg(h: &mut Hub) -> Value {
+    h.rooms.retain(|_, r| r.empty_since.is_none_or(|t| t.elapsed().as_secs() < EMPTY_ROOM_SECS));
+    let rooms: Vec<Value> = h.rooms.values().map(|r| json!({"id": r.id, "name": r.name, "level": r.m.level, "phase": r.m.phase.name(),
+        "round": r.m.round, "taken": r.online()})).collect();
+    json!({"t": "lobby", "protocol": PROTOCOL, "rooms": rooms, "addrs": h.addrs})
+}
+fn broadcast_lobby(h: &mut Hub) {
+    let msg = lobby_msg(h).to_string();
+    for (_, tx) in &h.lobby { let _ = tx.send(msg.clone()); }
 }
 fn broadcast_state(r: &Room) {
     for seat in 0..2 {
         let name = ["defender", "attacker"][seat];
-        let v = json!({"t": "state", "seat": name, "phase": r.m.phase.name(), "level": r.m.level,
-                       "online": r.seats.iter().map(|s| s.as_ref().is_some_and(|s| s.tx.is_some())).collect::<Vec<_>>(),
-                       "reconUsed": r.m.recon.len(), "round": r.m.round, "addrs": r.addrs});
+        let v = json!({"t": "state", "seat": name, "room": r.id, "roomName": r.name, "phase": r.m.phase.name(), "level": r.m.level,
+                       "online": r.online(), "reconUsed": r.m.recon.len(), "round": r.m.round, "addrs": r.addrs});
         send(r, seat, &v);
     }
 }

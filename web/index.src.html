@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Blind launch</title>
-<meta name="claude:search" content="A physics puzzle game played on a hidden field. The player chooses a small collection of geometric objects, sets exact entry point, heading, speed and release time, then launches and watches their properties decide what happens. Only the apartment's outer walls are known; the captain sends in drones whose sensors map the interior, and the blueprint is reconstructed from what they see. Three recon drones with limited batteries and forward-facing cameras map it one at a time; then the captain commits a single attack plan that plays out with no further intervention. Drones walk routes the player draws. Drawn as a blueprint: white linework on blue. Also described as a strategy prototype or trajectory game.">
+<html lang="en"><head><meta charset="utf-8"><title>POST-U-LATE</title>
+<meta name="claude:search" content="POST-U-LATE (styled so it reads PST-U-LATE: pssst, you're late), a two-player strategy game: a defender fortifies a building, an attacker sends recon drones in, then commits one attack on the heat core. A physics puzzle game played on a hidden field. The player chooses a small collection of geometric objects, sets exact entry point, heading, speed and release time, then launches and watches their properties decide what happens. Only the apartment's outer walls are known; the captain sends in drones whose sensors map the interior, and the blueprint is reconstructed from what they see. Three recon drones with limited batteries and forward-facing cameras map it one at a time; then the captain commits a single attack plan that plays out with no further intervention. Drones walk routes the player draws. Drawn as a blueprint: white linework on blue. Also described as a strategy prototype or trajectory game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..800;1,75..125,400..800&display=swap">
 <style>
@@ -18,6 +18,8 @@ button:disabled{opacity:.4;cursor:default}
 main{max-width:1100px;margin:auto;padding:14px 16px 110px;display:grid;gap:16px}
 header{display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px}
 h1{font-size:clamp(19px,5vw,26px);font-stretch:125%;font-weight:800;line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.14em}
+/* The O is a faint hollow outline, so the name reads PST-U-LATE: pssst, you're late. */
+h1 .ghost{color:transparent;-webkit-text-stroke:1px var(--line);opacity:.55}
 h1 small{display:block;font-size:12px;font-weight:500;font-style:italic;letter-spacing:.04em;text-transform:none;color:var(--muted);margin-top:4px}
 select{min-height:44px;background:var(--deep);border:1px solid var(--line);border-radius:3px;padding:0 10px}
 canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;display:block;outline:2px solid var(--paper);outline-offset:4px;box-shadow:0 2px 0 10px var(--deep);touch-action:manipulation}
@@ -25,7 +27,7 @@ canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;
 @media(min-width:820px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:32px;align-items:start}header{grid-column:1/-1}#field{grid-row:2/span 5}canvas{max-height:calc(100vh - 190px);margin:6px}}
 </style>
 <main>
-<header><h1>Blind launch<small>Recon with three drones, then commit one attack</small></h1><select id="level" aria-label="Environment"></select></header>
+<header><h1 aria-label="POST-U-LATE" title="pssst, you’re late"><span aria-hidden="true">P<span class="ghost">O</span>ST-U-LATE</span><small>Recon with three drones, then commit one attack</small></h1><div class="row"><button id="leave" hidden>Leave room</button><select id="level" aria-label="Building"></select></div></header>
 <section id="field"><canvas id="c" width="1000" height="1200" aria-label="The apartment blueprint. Only the outer walls and what your drones have seen are drawn. Draw on it to plan the selected agent's route."></canvas><p id="status" class="status" aria-live="polite"></p></section>
 <section id="out" aria-live="polite"></section>
 <style>
@@ -44,6 +46,12 @@ h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;lette
 #add .strike button{border:2px solid var(--sun);background:#fff3e8}
 #add .support button{border-style:dashed;background:transparent}
 #add .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}
+.rooms{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+#out .rooms li{border:1px solid var(--line);border-radius:3px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#out .rooms li.me{border:2px solid var(--sun)}
+.rooms .meta{font-size:13px;color:var(--muted)}
+.rooms code,.invite code{font-size:13px}
+.newroom{display:flex;gap:8px;flex-wrap:wrap}.newroom input{min-height:44px;flex:1;min-width:10ch;border:1px solid var(--line);border-radius:3px;background:var(--night);padding:0 10px}
 .chip.cap{border:2px solid var(--sun)}.chip.helper{border-style:dashed}
 .chip .mark{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}.chip.helper .mark{color:var(--muted)}
 #add button{padding:8px 2px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.2}
@@ -213,7 +221,9 @@ const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
 // browser holds one seat. Before the reveal, the attacker's world is only what the server says its drones saw.
 const NET=!!window.LAN;
 // Must match PROTOCOL in server/src/main.rs; a tab left open across a server update is told to reload.
-const PROTOCOL=4;let stale=false;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
+const PROTOCOL=5;let stale=false;
+// The room this tab is in (from the server), the room it was invited to (?room=CODE), and a room it just created.
+let room=null,invited=new URLSearchParams(location.search).get("room"),created=null;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
 // The defender edits the defence at the start (defend) and between rounds (revise: up to two changes).
 const editing=()=>M().phase==="defend"||M().phase==="revise";
 const CHANGES=2;
@@ -342,6 +352,8 @@ const overlay=()=>{const age=performance.now()-(run.stamp||0);
  const cap=run.focus!=null?`Reconstruction · ${K[run.list[run.focus].k].n} (${run.focus+1} of ${run.list.length})`:mode===1&&run.caption?run.caption:"";
  if(cap)text(cap,500,62,P.sun,24)};
 const draw=()=>{
+ // In the LAN lobby nobody is in a room yet: just the paper and a pointer to the list.
+ if(NET&&!seat){C.drawImage(sheet,0,0);text(stale?"reload this page":"choose a room below",500,560,P.ref,30);return}
  C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,streetY,1000,1200-streetY);C.globalAlpha=1;refs();
  if(!run&&!remote())setup(0,[]);
  // Only the public shell and what drones have seen are drawn; the rest of the interior stays blank.
@@ -499,7 +511,7 @@ const story=()=>{const m=M(),n=m.recon.length,pc=last?Object.fromEntries(last.pc
  const placed=last.pc.filter(p=>p.i>=LEVEL_N[S.level]&&p.k!==6);
  return`<h2>${last.won?`Core reached in round ${m.round}: the attack succeeded`:`The defence held for all ${ROUNDS} rounds`}</h2><p>${placed.length?`The defender placed ${tally(placed)} (marked TRAP).`:"The defender placed no traps."} ${miss.length?`Your recon never fully saw ${list}. What it missed is outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
 
-const ui=()=>{if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
+const ui=()=>{$("leave").hidden=!(NET&&seat);if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
  $("budget").textContent=(m.phase==="done"?"":`Round ${m.round} of ${ROUNDS} · `)+(recon?`Recon: drone ${m.recon.length+1} of ${reconMax()}`:m.phase==="attack"?`Strike team: ${100-used} of 100 left`:"Debrief");
  $("add").style.display=m.phase==="attack"?"":"none";
  // Before buying: each strike drone's numbers and what they mean, worked out from the simulation's rules.
@@ -535,10 +547,20 @@ const uiDefend=()=>{const df=M().defence,left=defBudget()-spent(),t=df.traps[pic
 const bare=(go)=>{for(const id of["add","stats","mine","edit"])$(id).innerHTML="";$("budget").textContent="";$("mineh").textContent="";$("stats").style.display="none";
  $("go").textContent=go;$("go").disabled=true;$("reset").style.display="none";$("level").disabled=true};
 const addrs=()=>(netInfo.addrs||[]).map(a=>`<code>${a}</code>`).join(" or ");
-const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}bare("Choose a side");const t=netInfo.taken||[false,false];
- $("out").innerHTML=`<h2>LAN match</h2><p>Which side are you playing? The other player opens ${addrs()} on the same network and takes the other side.</p>
- <div class="row"><button data-seat="defender" ${t[0]?"disabled":""}>Defender${t[0]?" (taken)":""}</button><button data-seat="attacker" ${t[1]?"disabled":""}>Attacker${t[1]?" (taken)":""}</button></div>`};
-const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: they open ${addrs()}.</b>`:"";
+// The link that opens straight into a room: the host's first address plus ?room=CODE.
+const invite=id=>`${(netInfo.addrs||[location.origin+"/"])[0]}?room=${id}`;
+const stage=r=>r.phase==="defend"?"defender setting up":r.phase==="done"?"finished":r.phase==="revise"?`round ${r.round}: defender's changes`:`round ${r.round}: ${r.phase}`;
+// The LAN lobby: every room on this host, with a side to take in each, and a way to start a new one.
+const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}
+ bare("Choose a room");const rooms=[...(netInfo.rooms||[])].sort((a,b)=>(b.id===invited||b.id===created)-(a.id===invited||a.id===created));
+ const item=r=>{const mine=r.id===invited||r.id===created,t=r.taken;return`<li class="${mine?"me":""}"><b>${r.name.replace(/</g,"&lt;")}</b><span class="meta">${LV[r.level]} · ${stage(r)} · code ${r.id}${mine?(r.id===created?" · your new room":" · you were invited"):""}</span>
+  <div class="row"><button data-join="${r.id}" data-seat="defender" ${t[0]?"disabled":""}>${t[0]?"Defender taken":"Defend"}</button><button data-join="${r.id}" data-seat="attacker" ${t[1]?"disabled":""}>${t[1]?"Attacker taken":"Attack"}</button></div>
+  ${mine?`<span class="meta invite">Invite link: <code>${invite(r.id)}</code></span>`:""}</li>`};
+ $("out").innerHTML=`<h2>Lobby</h2><p>Take a side in a room, or start a new one and send the other player its invite link. Others on this network open ${addrs()}.</p>
+ ${invited&&!rooms.some(r=>r.id===invited)?`<p><b>The room you were invited to (${invited.replace(/</g,"&lt;")}) isn't here any more.</b></p>`:""}
+ ${rooms.length?`<ul class="rooms">${rooms.map(item).join("")}</ul>`:"<p>No rooms yet.</p>"}
+ <div class="newroom"><input id="roomname" maxlength="24" placeholder="Room name (optional)" aria-label="Room name"><button id="create">Create room</button></div>`};
+const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: send them <code>${invite(room)}</code>.</b>`:"";
  $("out").innerHTML=seat==="attacker"?M().phase==="revise"?`<h2>Waiting for the defender</h2><p>Your attack failed. Before round ${M().round} the defender may make up to ${CHANGES} changes. Your map carries over; traps you saw earlier will be marked “last seen”.${off}</p>`:`<h2>Waiting for the defender</h2><p>The defender is setting up ${LV[S.level]}. When they commit, you'll see only its outer walls and send in your recon drones.${off}</p>`
   :`<h2>Your defence is locked in</h2><p>${M().phase==="recon"?`Round ${M().round} of ${ROUNDS}: the attacker is on recon, ${netInfo.reconUsed||0} of ${reconMax()} drones used.`:"Recon is over: the attacker is planning the attack."} You'll watch the attack live when they commit.${off}</p>`};
 // Only the defender rebuilds the whole building; a LAN attacker never holds it.
@@ -701,7 +723,9 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
  else if(b.id==="rm"){mine().splice(S.sel,1);all()}
  else if(b.id==="mode"){mode=(mode+1)%3;b.textContent=MODES[mode];try{localStorage.setItem("pul-mode",mode)}catch{}}
  else if(b.id==="fast"){fast=fast===1?3:1;b.textContent=`Speed ${fast}×`;b.setAttribute("aria-pressed",fast>1)}
- else if(d.seat){seat=d.seat;try{sessionStorage.setItem("pul-seat",seat)}catch{}wsSend({t:"join",seat,token:token()});ui()}
+ else if(d.join){if(d.join!==room){S=start();netKnown=null;recall()}seat=d.seat;room=d.join;try{sessionStorage.setItem("pul-seat",seat);sessionStorage.setItem("pul-room",room)}catch{}wsSend({t:"join",room,seat,token:token()});ui()}
+ else if(b.id==="create"){wsSend({t:"create",name:$("roomname").value})}
+ else if(b.id==="leave"){wsSend({t:"leave"});seat=null;room=null;try{sessionStorage.removeItem("pul-seat");sessionStorage.removeItem("pul-room")}catch{}S=start();netKnown=null;run=null;recall();all()}
  else if(b.id==="reset"){if(NET){wsSend({t:"endRecon"});return}M().phase="attack";S.sel=0;all()}
  else if(b.id==="go"){if(run){over(advance(run,9999));return}
   if(NET){netGo();return}
@@ -738,8 +762,9 @@ const netGo=()=>{const m=M();
  else if(m.phase==="attack")wsSend({t:"attack",strike:m.strike})};
 const onMsg=msg=>{
  if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(msg.t==="created"){created=msg.room;if(!seat)ui();return}
  if(stale)return;
- if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")){seat=null;try{sessionStorage.removeItem("pul-seat")}catch{}}ui();return}
+ if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")||msg.text.includes("room is gone")){seat=null;room=null;try{sessionStorage.removeItem("pul-seat");sessionStorage.removeItem("pul-room")}catch{}}ui();return}
  if(msg.t==="mine"){M().defence=msg.defence;return}
  if(msg.t==="known"){netKnown=msg;if(!run&&remote()){recall();all()}return}
  if(msg.t==="run"){const L=msg.run.list;run={remote:1,live:1,msg,list:L,round:msg.run.round,stamp:L.some(o=>o.k!==RK)?performance.now():0,path:L.map(()=>[]),e:L.map(()=>0),n:0,frames:msg.frames,fi:0,tick:0,objs:[],parts:levelPieces,k:known,jam:{}};prepare(run,msg.run.ev.map(e=>({t:e[0],e:e[1],o:e[2],p:e[3],n:e[4]})));
@@ -748,7 +773,7 @@ const onMsg=msg=>{
  if(msg.t==="strike"){startRun(msg.list,1,msg.round);return}
  if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round||1,past:msg.past||[{recon:msg.recon||[],strike:msg.strike,won:false,defence:msg.defence}],recon:[],strike:msg.strike};netKnown=null;
   if(msg.played){recall();all()}else playAttack();return}
- if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;
+ if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;room=msg.room;
   if(S.level!==msg.level){S.level=msg.level;$("level").value=S.level}
   const m=M(),was=m.phase;
   // A new match: everyone starts again from a fresh plan.
@@ -759,7 +784,8 @@ const onMsg=msg=>{
   if(!run){recall();all()}else ui()}};
 const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
  ws.onmessage=e=>onMsg(JSON.parse(e.data));
- ws.onopen=()=>{if(stale)return;let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
+ // Back after a reload or a drop: take the same seat in the same room.
+ ws.onopen=()=>{if(stale)return;let s=null,r=null;try{s=sessionStorage.getItem("pul-seat");r=sessionStorage.getItem("pul-room")}catch{}if(s&&r){seat=s;room=r;wsSend({t:"join",room:r,seat:s,token:token()})}};
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}

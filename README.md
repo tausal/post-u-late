@@ -1,10 +1,13 @@
-# Blind launch
+# POST-U-LATE
+
+The O is drawn faint and hollow, so the name reads PST-U-LATE: pssst, you're late.
+
 
 Prototype of a two-player game set in an apartment. Both players see the outer walls. The defender builds what is inside, and the attacker, a police captain, sends in drones to reach the heat core. Reaching the core ends the game. The attacker never sees the interior directly: drone sensors map whatever is in range and in line of sight, and the blueprint is reconstructed from that. Hidden information is only ever the other player's decisions.
 
 A match runs in five steps:
 
-1. Defence: the defender picks where the heat core sits and spends 100 points on traps: sentries (30), weak floors that hold 3 (15) and door traps, a door left open in a doorway plus a plate that slams it shut (25). The building's walls are fixed. A placed sentry must be at least 240 from every entrance (doorways, gaps and breakable windows in the street-side wall), so drones get inside before anything fires on them; the building's own sentries are exempt. Commit is blocked unless some drone could still reach the core. Then the device is passed to the attacker (two players on one device for now). A building's own hazards (sentries, plates with their doors, weak floors) count against that budget at the same prices, so the apartment's defender has 24 to spend, the bathhouse's 75 and the bus depot's 81; breakable walls are free because they help the attacker. Buildings: the apartment, Studio 04, Two-bedroom flat, Courtyard house, Hotel wing, and from the POST-U-LATE-Arenas package Covered market, Municipal archive, Old bathhouse, Cinema 17 and Bus depot.
+1. Defence: the defender picks where the heat core sits and spends 100 points on traps: sentries (30), weak floors that hold 3 (15) and door traps, a door left open in a doorway plus a plate that slams it shut (25). The building's walls are fixed. A placed sentry must be at least 240 from every entrance (doorways, gaps and breakable windows in the street-side wall), so drones get inside before anything fires on them; the building's own sentries are exempt. Commit is blocked unless some drone could still reach the core. Then the device is passed to the attacker, or over the LAN the attacker plays from their own browser (see below). A building's own hazards (sentries, plates with their doors, weak floors) count against that budget at the same prices, so the apartment's defender has 24 to spend, the bathhouse's 75 and the bus depot's 81; breakable walls are free because they help the attacker. Buildings: the apartment, Studio 04, Two-bedroom flat, Courtyard house, Hotel wing, and from the POST-U-LATE-Arenas package Covered market, Municipal archive, Old bathhouse, Cinema 17 and Bus depot.
 2. Recon: the attacker gets three recon drones and sends them in one at a time. Each has a 12-second battery and a camera that sees a 90-degree cone in the direction it moves; hovering at a waypoint pans the camera all the way round.
 3. Revision: whatever each drone sees is added to the shared blueprint, and the attacker plans the next route from it. Walls are mapped in 16 stretches, so only the part a camera actually saw is drawn, and the forecast only uses those stretches. Recon drones can spot the core but can't take it.
 4. Commitment: when the drones are used up or the attacker ends recon, they commit one attack plan with the strike team (breacher, runner, anchor, decoy). Every strike drone needs a route. Each run is saved before it plays, so reloading the page mid-run can't undo it.
@@ -30,7 +33,7 @@ Playback (the button next to Speed): Live plays everything at once; Director slo
     ./build.sh
     cargo run --release -p server
 
-The server prints its address (port 8787, or set `PORT`). The page is built into the server, so after pulling or rebuilding, restart the server: an old server keeps serving the old page, and a browser tab left open across an update is told to reload. Both players open it in a browser on the same network and pick a side. The defence and the recon flights stay on the server: the attacker's browser only receives what its drones saw. Once the attack is committed, the whole match is revealed and both browsers play the attack out. Opening `web/index.html` directly still plays on one device.
+The server prints its address (port 8787, or set `PORT`). Everyone who opens it lands in the lobby: the list of rooms on this host, each with its building, how far along it is and which sides are free. Take a side in a room, or create one and send the other player its invite link (`?room=CODE`). A reloaded tab returns to its room and seat; "Leave room" goes back to the lobby; rooms nobody has been connected to for 15 minutes are removed. The page is built into the server, so after pulling or rebuilding, restart the server: an old server keeps serving the old page, and a browser tab left open across an update is told to reload. Both players open it in a browser on the same network and pick a side. The defence and the recon flights stay on the server: the attacker's browser only receives what its drones saw. Once the attack is committed, the whole match is revealed and both browsers play the attack out. Opening `web/index.html` directly still plays on one device.
 
 ## Check that native and WASM agree
 
@@ -41,7 +44,7 @@ The server prints its address (port 8787, or set `PORT`). The page is built into
 
 - Defences built by the defender, in place of the fixed apartment layout. `levels.rs` already uses the shape a built defence will have.
 - Rounds where both players commit in secret, then the simulation runs. Still to decide: what happens if nobody reaches the core, and what carries over between rounds.
-- Finding the server automatically on the LAN (for now, type the printed address), several matches at once, React and TypeScript.
+- Finding the server automatically on the LAN (for now, type the printed address or share an invite link), playing against the computer, React and TypeScript.
 - Collisions between objects.
 
 ## Possible expansion: first-person blind run
