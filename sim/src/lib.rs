@@ -38,6 +38,12 @@ const STUCK: u32 = 45;
 const CONE_COS: i64 = 2896;
 /// How far a hovering drone pans each tick, in half degrees (3 degrees: a full turn in 2 seconds).
 const SPIN: i64 = 6;
+/// EMP: a drone carrying a pulse fires it when an active sentry it can see comes within EMP_TRIGGER
+/// (just outside a standard sentry's 190 range). Every sentry within EMP_REACH that it can see
+/// stops firing for JAM ticks (5 seconds).
+const EMP_TRIGGER: i64 = 230;
+const EMP_REACH: i64 = 280;
+const JAM: u32 = 300;
 
 /// The physical properties. An object type is nothing more than this data.
 #[derive(Clone, Copy)]
@@ -58,19 +64,23 @@ pub struct Props {
     pub battery: u32,
     /// Whether reaching the core wins. Recon drones can spot the core but not take it.
     pub wins: bool,
+    /// EMP pulses carried.
+    pub pulses: u32,
     pub cost: i64,
 }
-pub const KINDS: [Props; 5] = [
+pub const KINDS: [Props; 6] = [
     // breacher: heavy, hardly bounces, short sensors
-    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, sense: 90, battery: 0, wins: true, cost: 30 },
-    // recon drone: light, long-range camera, limited battery (12 seconds)
-    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, sense: 320, battery: 720, wins: false, cost: 10 },
+    Props { weight: 9, bounce: 20, glide: 700, energy: 600, walk: 26, sense: 90, battery: 0, wins: true, pulses: 0, cost: 30 },
+    // recon drone: light, long-range camera, limited battery (12 seconds), one EMP pulse
+    Props { weight: 1, bounce: 90, glide: 600, energy: 400, walk: 30, sense: 320, battery: 720, wins: false, pulses: 1, cost: 10 },
     // runner: the fastest walker, glides a long way
-    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, sense: 150, battery: 0, wins: true, cost: 20 },
+    Props { weight: 2, bounce: 40, glide: 1600, energy: 400, walk: 40, sense: 150, battery: 0, wins: true, pulses: 0, cost: 20 },
     // anchor: heavy enough for most plates, stops quickly
-    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, sense: 90, battery: 0, wins: true, cost: 15 },
-    // decoy: runs hot, so sentries go for it first
-    Props { weight: 2, bounce: 60, glide: 500, energy: 5000, walk: 30, sense: 120, battery: 0, wins: true, cost: 20 },
+    Props { weight: 4, bounce: 25, glide: 250, energy: 800, walk: 22, sense: 90, battery: 0, wins: true, pulses: 0, cost: 15 },
+    // decoy (support): runs hot, so sentries go for it first; can't capture the core
+    Props { weight: 2, bounce: 60, glide: 500, energy: 3000, walk: 30, sense: 120, battery: 0, wins: false, pulses: 0, cost: 20 },
+    // emp drone (support): one pulse that jams nearby sentries; can't capture the core
+    Props { weight: 2, bounce: 40, glide: 600, energy: 400, walk: 30, sense: 120, battery: 0, wins: false, pulses: 1, cost: 25 },
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -111,14 +121,15 @@ pub struct Obj {
     hold: u32, best: i64, stuck: u32,
     /// Where the camera points, as a unit vector scaled by ONE. Battery left, in ticks.
     pub lx: i64, pub ly: i64, pub battery: u32,
+    pub pulses: u32,
 }
 const IDLE: Obj = Obj { p: KINDS[0], kind: 0, x: 0, y: 0, vx: 0, vy: 0, energy: 0, release: 0, state: State::Waiting, slow: 0, last_hit: -1, last_hit_tick: 0, locked: false,
-    walking: false, rule: Blocked::Stop, route: [NO_WP; MAX_WP], n_wp: 0, wp: 0, hold: 0, best: i64::MAX, stuck: 0, lx: 0, ly: -ONE, battery: 0 };
+    walking: false, rule: Blocked::Stop, route: [NO_WP; MAX_WP], n_wp: 0, wp: 0, hold: 0, best: i64::MAX, stuck: 0, lx: 0, ly: -ONE, battery: 0, pulses: 0 };
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-/// `Spotted`: a drone mapped `piece`. `Blocked`: `n` is the rule applied (0 stop, 1 skip ahead). `Arrived`: finished its route. `Flat`: its battery ran out.
-pub enum Ev { Spotted = 1, Hit = 2, Break = 3, Collapse = 4, Fell = 5, Plate = 6, Lock = 7, Drained = 8, Left = 10, Core = 11, Blocked = 12, Arrived = 13, Flat = 14 }
+/// `Spotted`: a drone mapped `piece`. `Blocked`: `n` is the rule applied (0 stop, 1 skip ahead). `Arrived`: finished its route. `Flat`: its battery ran out. `Pulse`: fired its EMP, jamming `n` sentries.
+pub enum Ev { Spotted = 1, Hit = 2, Break = 3, Collapse = 4, Fell = 5, Plate = 6, Lock = 7, Drained = 8, Left = 10, Core = 11, Blocked = 12, Arrived = 13, Flat = 14, Pulse = 15 }
 /// What happened, to whom, and why: `piece` is the cause, `n` the number behind it.
 #[derive(Clone, Copy)]
 pub struct Event { pub tick: u32, pub ev: Ev, pub obj: i32, pub piece: i32, pub n: i32 }
@@ -137,12 +148,14 @@ pub struct Sim {
     pub seen: [u32; MAPPED],
     /// Off in a forecast world, which only holds what is already mapped.
     pub mapping: bool,
+    /// Per piece, ticks a sentry stays jammed by an EMP.
+    pub jam: [u32; MAX_PIECES],
     pub events: [Event; MAX_EVENTS], pub n_ev: usize,
 }
 
 impl Sim {
     pub const fn new() -> Sim {
-        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0, known: 0, seen: [0; MAPPED], mapping: true,
+        Sim { tick: 0, done: false, won: false, n: 0, n_ev: 0, known: 0, seen: [0; MAPPED], mapping: true, jam: [0; MAX_PIECES],
             objs: [IDLE; MAX_OBJ],
             pieces: [NO_PIECE; MAX_PIECES],
             events: [Event { tick: 0, ev: Ev::Hit, obj: 0, piece: 0, n: 0 }; MAX_EVENTS] }
@@ -222,7 +235,7 @@ impl Sim {
         let p = KINDS[l.kind % KINDS.len()];
         let s = l.speed.clamp(1, 50) * ONE / 10;
         self.objs[self.n] = Obj { p, kind: l.kind, x: l.x.clamp(RADIUS, W - RADIUS) * ONE, y: (H - RADIUS) * ONE,
-            vx: s * sin(l.heading) / ONE, vy: -s * cos(l.heading) / ONE, energy: p.energy, release: l.release, battery: p.battery, ..IDLE };
+            vx: s * sin(l.heading) / ONE, vy: -s * cos(l.heading) / ONE, energy: p.energy, release: l.release, battery: p.battery, pulses: p.pulses, ..IDLE };
         self.n += 1;
     }
     /// A walker starts on the street at `x` and follows the waypoints added after it.
@@ -230,7 +243,7 @@ impl Sim {
         if self.n == MAX_OBJ { return; }
         let p = KINDS[kind % KINDS.len()];
         self.objs[self.n] = Obj { p, kind, x: x.clamp(RADIUS, W - RADIUS) * ONE, y: (H - RADIUS) * ONE,
-            energy: p.energy, release, walking: true, rule, battery: p.battery, ..IDLE };
+            energy: p.energy, release, walking: true, rule, battery: p.battery, pulses: p.pulses, ..IDLE };
         self.n += 1;
     }
     /// Appends a waypoint to the most recently added walker.
@@ -264,10 +277,12 @@ impl Sim {
             if self.objs[i].walking { self.walk(i); }
             self.act(i);
             if self.tick.is_multiple_of(3) && self.objs[i].state == State::Active { self.scan(i); }
+            if self.objs[i].state == State::Active && self.objs[i].pulses > 0 { self.emp(i); }
             let o = self.objs[i];
             // A walker holding at a waypoint is still busy, even though it isn't moving.
             if o.state == State::Active && (o.slow < 100 || (o.walking && o.wp < o.n_wp)) { moving = true; }
         }
+        self.bump();
         self.world();
         self.tick += 1;
         if self.won || !moving || self.tick >= MAX_TICKS { self.done = true; }
@@ -308,7 +323,6 @@ impl Sim {
     /// Nothing steers: an object keeps its heading until something physical changes it.
     fn act(&mut self, i: usize) {
         let mut o = self.objs[i];
-        let w = o.p.weight;
         if !o.walking {
             o.vx -= o.vx / o.p.glide; o.vy -= o.vy / o.p.glide;
             let sp = isqrt(o.vx * o.vx + o.vy * o.vy);
@@ -329,16 +343,19 @@ impl Sim {
                     if !inside(&p, o.x, o.y) { continue; }
                     self.reveal(i, k);
                     if !p.up { self.lose(i, State::Fell, Ev::Fell, k, 0); return; }
-                    if w > p.a {
+                    // A floor carries the combined weight of every drone standing on it.
+                    let load: i64 = (0..self.n).filter(|&j| self.objs[j].state == State::Active && inside(&p, self.objs[j].x, self.objs[j].y)).map(|j| self.objs[j].p.weight).sum();
+                    if load > p.a {
                         self.pieces[k].up = false;
-                        self.log(Ev::Collapse, i, k as i64, w);
-                        self.lose(i, State::Fell, Ev::Fell, k, w);
+                        self.log(Ev::Collapse, i, k as i64, load);
+                        self.lose(i, State::Fell, Ev::Fell, k, load);
                         return;
                     }
                 }
                 PieceKind::Core => {
                     let (dx, dy) = (p.x * ONE - o.x, p.y * ONE - o.y);
-                    if dx * dx + dy * dy < (45 * ONE) * (45 * ONE) {
+                    // Close enough and in sight: nothing captures the core through a wall.
+                    if dx * dx + dy * dy < (45 * ONE) * (45 * ONE) && self.clear(o.x, o.y, p.x * ONE, p.y * ONE) {
                         self.reveal(i, k);
                         if !o.p.wins { continue; }
                         self.won = true;
@@ -407,6 +424,7 @@ impl Sim {
                         self.log(Ev::Plate, last, k as i64, sum);
                     }
                 }
+                PieceKind::Sentry if self.jam[k] > 0 => { self.jam[k] -= 1; }
                 PieceKind::Sentry => {
                     let (mut hot, mut t) = (0, usize::MAX);
                     for i in 0..self.n {
@@ -422,6 +440,40 @@ impl Sim {
                     }
                 }
                 _ => {}
+            }
+        }
+    }
+    /// Fire the drone's EMP if an active sentry it can see is within EMP_TRIGGER.
+    fn emp(&mut self, i: usize) {
+        let o = self.objs[i];
+        let within = |p: &Piece, r: i64| { let (dx, dy) = (p.x * ONE - o.x, p.y * ONE - o.y); dx * dx + dy * dy < (r * ONE) * (r * ONE) };
+        let near = (0..MAX_PIECES).any(|k| { let p = self.pieces[k]; p.kind == PieceKind::Sentry && self.jam[k] == 0 && within(&p, EMP_TRIGGER) && self.clear(o.x, o.y, p.x * ONE, p.y * ONE) });
+        if !near { return; }
+        let mut hit = 0;
+        for k in 0..MAX_PIECES {
+            let p = self.pieces[k];
+            if p.kind == PieceKind::Sentry && within(&p, EMP_REACH) && self.clear(o.x, o.y, p.x * ONE, p.y * ONE) { self.jam[k] = JAM; self.reveal(i, k); hit += 1; }
+        }
+        self.objs[i].pulses -= 1;
+        self.log(Ev::Pulse, i, -1, hit);
+    }
+    /// Drones are solid: two that overlap are pushed apart equally, so none can share a spot
+    /// (and stack their weight there). Exactly on top of each other, they part sideways.
+    fn bump(&mut self) {
+        let r = 2 * RADIUS * ONE;
+        for i in 0..self.n {
+            for j in i + 1..self.n {
+                let (a, b) = (self.objs[i], self.objs[j]);
+                if a.state != State::Active || b.state != State::Active { continue; }
+                let (mut dx, mut dy) = (b.x - a.x, b.y - a.y);
+                if dx.abs() >= r || dy.abs() >= r { continue; }
+                let mut d = isqrt(dx * dx + dy * dy);
+                if d >= r { continue; }
+                if d == 0 { dx = ONE; dy = 0; d = ONE; }
+                let push = (r - d) / 2 + 1;
+                let (px, py) = (dx * push / d, dy * push / d);
+                self.objs[i].x -= px; self.objs[i].y -= py;
+                self.objs[j].x += px; self.objs[j].y += py;
             }
         }
     }

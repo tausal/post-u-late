@@ -26,6 +26,8 @@ fn s(w: u32) -> &'static mut Sim { unsafe { &mut (*addr_of_mut!(S))[(w & 1) as u
     let kind = match kind { 1 => PieceKind::Wall, 2 => PieceKind::Floor, 3 => PieceKind::Plate, 5 => PieceKind::Sentry, 6 => PieceKind::Core, _ => return };
     s(w).put(k as usize, Piece { kind, x: x as i64, y: y as i64, w: pw as i64, h: ph as i64, a: a as i64, b: b as i64, up: up != 0 })
 }
+/// Ticks sentry `k` stays jammed by an EMP (0 = firing).
+#[no_mangle] pub extern "C" fn jam(w: u32, k: u32) -> u32 { s(w).jam.get(k as usize).copied().unwrap_or(0) }
 /// Bit per piece the attacker has mapped so far.
 #[no_mangle] pub extern "C" fn known(w: u32) -> u32 { s(w).known }
 #[no_mangle] pub extern "C" fn add(w: u32, kind: u32, x: i32, heading: i32, speed: i32, release: u32) {

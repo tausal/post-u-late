@@ -9,7 +9,7 @@ fn main() {
         let mut s = Sim::new(); s.load(lv, u32::MAX);
         print!("{lv}");
         for _ in 0..4 {
-            let (kind, x, release) = (rnd(5) as usize, 20 + rnd(960) as i64, rnd(100) as u32 * 6);
+            let (kind, x, release) = (rnd(KINDS.len() as u64) as usize, 20 + rnd(960) as i64, rnd(100) as u32 * 6);
             if rnd(2) == 0 {
                 let l = Launch { kind, x, heading: rnd(241) as i64 - 120, speed: 5 + rnd(46) as i64, release };
                 print!(",{},{},{},{},{},-1,0", l.kind, l.x, l.heading, l.speed, l.release); s.add(l);

@@ -6,9 +6,9 @@ fn main() {
     let mut rnd = |m: u64| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; r % m };
     let mut hash = 0u64;
     for lv in 0..levels::LEVELS.len() {
-        let names = ["breacher", "scout", "runner", "anchor", "decoy"];
+        let names = ["breacher", "recon", "runner", "anchor", "decoy", "emp"];
         println!("{}", levels::NAMES[lv]);
-        for k in 0..5 { // each type alone
+        for k in 0..KINDS.len() { // each type alone
             let mut w = 0;
             for _ in 0..n / 4 { let l = rl(&mut rnd, k); w += run(lv, &[l], &mut hash).0 as u32; }
             println!("  {:9} alone {:.2}%", names[k], 400.0 * w as f64 / n as f64);
@@ -16,7 +16,7 @@ fn main() {
         let (mut w, mut by, mut ex) = (0, [0; 5], None);
         for _ in 0..n {
             let mut v = vec![]; let mut c = 0;
-            loop { let k = rnd(5) as usize; if c + KINDS[k].cost > 100 || v.len() == 6 { break; } c += KINDS[k].cost; v.push(rl(&mut rnd, k)); }
+            loop { let k = rnd(KINDS.len() as u64) as usize; if c + KINDS[k].cost > 100 || v.len() == 6 { break; } c += KINDS[k].cost; v.push(rl(&mut rnd, k)); }
             let (won, who) = run(lv, &v, &mut hash);
             if won { w += 1; by[who] += 1; ex.get_or_insert(v); }
         }
