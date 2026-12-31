@@ -92,24 +92,22 @@ async fn main() {
     room.m = fresh(0);
     let app = Router::new().route("/", get(page)).route("/ws", get(socket)).with_state(Arc::new(Mutex::new(room)));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("port in use? set PORT to another one");
-    println!("POST-U-LATE LAN server. Open one of these in a browser on the same network:");
+    println!("POST-U-LATE LAN server (protocol {PROTOCOL}). Open one of these in a browser on the same network:");
     for a in &addrs { println!("  {a}"); }
     axum::serve(listener, app).await.expect("server stopped");
 }
 
+/// The game page is built into the server, so a running server always serves the page it was built with.
+/// (Reading it from disk let an old server hand out a newer page, and the two disagreed about the match.)
+/// `./build.sh` writes web/index.html before building the server, and Cargo rebuilds the server when it changes.
+const PAGE: &str = include_str!("../../web/index.html");
+/// Bumped whenever the page and server change what they say to each other. The page carries the same number
+/// and tells the player to reload if they differ (a tab left open across a server update).
+const PROTOCOL: u32 = 4;
+
 /// The game page, marked as served by this server so it plays over the network.
 async fn page() -> impl IntoResponse {
-    let html = page_path().and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_else(|| "<p>web/index.html not found. Run ./build.sh, then start the server from the repository root.</p>".into());
-    Html(html.replacen("<head>", "<head><script>window.LAN=true</script>", 1))
-}
-fn page_path() -> Option<std::path::PathBuf> {
-    let here = std::path::PathBuf::from("web/index.html");
-    if here.exists() { return Some(here); }
-    // target/release/server -> repository root
-    let exe = std::env::current_exe().ok()?;
-    let p = exe.parent()?.parent()?.parent()?.join("web/index.html");
-    p.exists().then_some(p)
+    Html(PAGE.replacen("<head>", "<head><script>window.LAN=true</script>", 1))
 }
 
 /// Addresses other devices can use: this machine's LAN address (found without sending anything) and localhost.
@@ -169,7 +167,7 @@ fn send(r: &Room, seat: usize, v: &Value) {
     if let Some(Some(tx)) = r.seats[seat].as_ref().map(|s| s.tx.as_ref()) { let _ = tx.send(v.to_string()); }
 }
 fn lobby(r: &Room) -> Value {
-    json!({"t": "lobby", "taken": r.seats.iter().map(|s| s.as_ref().is_some_and(|s| s.tx.is_some())).collect::<Vec<_>>(),
+    json!({"t": "lobby", "protocol": PROTOCOL, "taken": r.seats.iter().map(|s| s.as_ref().is_some_and(|s| s.tx.is_some())).collect::<Vec<_>>(),
            "addrs": r.addrs, "level": r.m.level, "phase": r.m.phase.name()})
 }
 fn broadcast_state(r: &Room) {
@@ -229,6 +227,7 @@ fn handle(r: &mut Room, me: usize, v: &Value) -> Result<(), String> {
             let cost: i64 = strike.iter().map(|d| sim::KINDS.get(d.k).map_or(1000, |p| p.cost)).sum();
             if strike.is_empty() || strike.len() > MAX_OBJ || cost > BUDGET { return Err("The strike team is empty or over budget.".into()); }
             if strike.iter().any(|d| d.k == RECON_KIND || d.route.is_empty()) { return Err("Every strike drone needs a route.".into()); }
+            if !strike.iter().any(|d| sim::KINDS[d.k].wins) { return Err("The strike team needs a drone that can capture the core.".into()); }
             // Fly the strike team here too: its result decides whether there is another round, and what it saw
             // joins the attacker's map.
             let before = m.seen;
@@ -317,6 +316,24 @@ fn built_in_value(level: usize) -> i64 {
         PieceKind::Sentry => 30, PieceKind::Plate => 25, PieceKind::Floor => 5 + (p.w * p.h + 2499) / 2500, _ => 0,
     }).sum()
 }
+/// A placed sentry must stay this far from every entrance (its 190 range plus a margin), as the page enforces.
+const ENTRY_GAP: i64 = 240;
+/// Entrances: openings in the public street-side wall (doorways, gaps, breakable windows), as (x0, x1, y).
+fn entrances(level: usize) -> Vec<(i64, i64, i64)> {
+    let lv = levels::LEVELS[level];
+    let public = |i: usize| levels::PUBLIC[level] >> i & 1 == 1;
+    let street: Vec<&Piece> = lv.iter().enumerate().filter(|(i, p)| public(*i) && p.kind == PieceKind::Wall && p.y > 600).map(|(_, p)| p).collect();
+    let y = street.iter().map(|p| p.y).max().unwrap_or(1100);
+    let mut solid: Vec<&&Piece> = street.iter().filter(|p| p.up && p.a == 0).collect();
+    solid.sort_by_key(|p| p.x);
+    let (mut out, mut at) = (vec![], 0);
+    for p in solid { if p.x > at + 1 { out.push((at, p.x, y)); } at = at.max(p.x + p.w); }
+    if at < 999 { out.push((at, 1000, y)); }
+    out
+}
+fn near_entrance(level: usize, x: i64, y: i64) -> bool {
+    entrances(level).iter().any(|&(x0, x1, ey)| { let dx = (x0 - x).max(0).max(x - x1); let dy = y - ey; dx * dx + dy * dy < ENTRY_GAP * ENTRY_GAP })
+}
 fn trap_cost(t: &Trap) -> i64 {
     if t.gone { return 0; }
     match t.t.as_str() { "sentry" => 30, "door" => 25, "floor" => 5 + (t.w * t.h + 2499) / 2500, _ => 1000 }
@@ -329,6 +346,7 @@ fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
     let inside = |p: &Piece| p.x >= 0 && p.y >= 0 && p.x + p.w <= 1000 && p.y + p.h <= 1200 && p.w <= 1000 && p.h <= 1200;
     if !pieces.iter().all(|(_, p)| inside(p)) { return Err("A trap is outside the building.".into()); }
     if d.traps.iter().any(|t| t.t == "door" && (t.px.is_none() || t.w.max(t.h) > 240)) { return Err("Every door trap needs its plate.".into()); }
+    if d.traps.iter().any(|t| !t.gone && t.t == "sentry" && near_entrance(level, t.x, t.y)) { return Err(format!("A sentry is too close to an entrance (it must be at least {ENTRY_GAP} away).")); }
     Ok(())
 }
 

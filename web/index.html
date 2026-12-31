@@ -37,6 +37,15 @@ h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;lette
 .chip svg{width:26px;height:26px}
 #add{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 #add .sup{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+/* Strike drones (can capture the core) come first and stand out; support drones are dashed and quieter. */
+#add .grp{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#add .grp h3{grid-column:1/-1;margin:8px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
+#add .strike h3{color:var(--paper)}#add .support h3{color:var(--muted);font-weight:600}
+#add .strike button{border:2px solid var(--sun);background:#fff3e8}
+#add .support button{border-style:dashed;background:transparent}
+#add .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}
+.chip.cap{border:2px solid var(--sun)}.chip.helper{border-style:dashed}
+.chip .mark{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}.chip.helper .mark{color:var(--muted)}
 #add button{padding:8px 2px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.2}
 #add button span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
 #add svg{width:30px;height:30px}
@@ -128,6 +137,12 @@ const defBudget=()=>DEF_BUDGET-(LEVEL_VALUE[S.level]||0);
 let tool="sentry",pick=-1,pendingDoor=-1,canReach=true;
 // Per level: how many pieces the building itself uses, and where its core starts.
 const LEVEL_N=[],LEVEL_CORE=[];
+// Entrances: openings in the public street-side wall (doorways, gaps, breakable windows), per building, as
+// [x0, x1, y] spans. A placed sentry must stay ENTRY_GAP from every one: its 190 range plus a margin, so drones get
+// inside before anything can fire on them. The building's own sentries are exempt.
+const LEVEL_ENTRY=[],ENTRY_GAP=240;
+const entryDist=(x,y,[x0,x1,ey])=>Math.hypot(Math.max(x0-x,0,x-x1),y-ey);
+const nearEntrance=(x,y)=>(LEVEL_ENTRY[S.level]||[]).some(g=>entryDist(x,y,g)<ENTRY_GAP);
 const fresh=()=>({phase:"defend",round:1,past:[],defence:{core:null,traps:[]},recon:[],scout:{k:RK,x:470,t:0,r:0,route:[[470,820,0],[470,680,20],[300,680,0]]},strike:[],result:null});
 const start=()=>({level:0,sel:0,m:LV.map(fresh)});
 // known: bit per piece mapped so far, over every run. flash: when each piece was first seen during the live run.
@@ -196,7 +211,9 @@ const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
 // LAN play (server/src/main.rs serves this page with window.LAN set). Seat and token live in sessionStorage, so each
 // tab is its own player and a reload takes the same seat back. One match lives on the server; this
 // browser holds one seat. Before the reveal, the attacker's world is only what the server says its drones saw.
-const NET=!!window.LAN;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
+const NET=!!window.LAN;
+// Must match PROTOCOL in server/src/main.rs; a tab left open across a server update is told to reload.
+const PROTOCOL=4;let stale=false;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
 // The defender edits the defence at the start (defend) and between rounds (revise: up to two changes).
 const editing=()=>M().phase==="defend"||M().phase==="revise";
 const CHANGES=2;
@@ -263,7 +280,10 @@ const refs=()=>{C.font="600 18px Archivo,sans-serif";C.fillStyle=P.ref;C.textAli
  C.fillText("STREET",500,streetY+24);
  for(const[n,x,y]of ROOMS[S.level]||[])if(went.some(p=>p.some(([a,b])=>Math.abs(a-x)<170&&Math.abs(b-y)<170)))C.fillText(n.toUpperCase(),x,y);if(ls)C.letterSpacing="0px"};
 
-const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore()};
+// Drones that can capture carry a small heat-core badge (carmine rings and dot) at their shoulder.
+const badge=(k,x,y,z)=>{if(!capturer(k))return;const bx=x+17*z,by=y-17*z;C.save();C.fillStyle=P.paper;C.beginPath();C.arc(bx,by,9*z,0,7);C.fill();
+ C.strokeStyle=P.red;C.lineWidth=2;C.beginPath();C.arc(bx,by,8*z,0,7);C.stroke();C.fillStyle=P.red;C.beginPath();C.arc(bx,by,3.5*z,0,7);C.fill();C.restore()};
+const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore();badge(k,x,y,z)};
 // Map lettering: labels in spaced capitals, measurements in italic.
 const text=(t,x,y,c=P.line,s=24,it=0)=>{const z=cv.clientWidth<480?1.45:1,ls="letterSpacing"in C;C.font=`${it?"italic 600":"700"} ${s*z}px Archivo,sans-serif`;if(ls)C.letterSpacing=it?"0px":`${2.5*z}px`;
  C.lineJoin="round";C.lineWidth=8;C.strokeStyle=c===P.ink?P.paper:P.bg;C.fillStyle=c;C.textAlign="center";C.textBaseline="middle";const u=it?t:t.toUpperCase();C.strokeText(u,x,y);C.fillText(u,x,y);if(ls)C.letterSpacing="0px"};
@@ -379,6 +399,12 @@ const draw=()=>{
  // Defender's view: the selected trap, what is being placed, the core handle, and whether the core is still reachable.
  if(defending){const d=M().defence;C.save();C.setLineDash([8,8]);C.lineWidth=4;C.strokeStyle=P.sun;
   if(pick>=0&&d.traps[pick]){const[xx,xy]=xAt(d.traps[pick]);C.save();C.setLineDash([]);C.fillStyle=P.red;C.beginPath();C.arc(xx,xy,28,0,7);C.fill();cross(xx,xy,11,P.paper,6);C.restore();const b=trapBox(d.traps[pick]);C.strokeRect(b.x-10,b.y-10,b.w+20,b.h+20);if(d.traps[pick].px!=null)C.strokeRect(d.traps[pick].px-80,d.traps[pick].py-55,160,110)}
+  // Keep-out zones around the entrances, while a sentry is being placed or moved.
+  const movingSentry=drag&&drag.mv!==undefined&&d.traps[drag.mv]&&d.traps[drag.mv].t==="sentry";
+  if(tool==="sentry"||movingSentry){C.save();C.beginPath();C.rect(0,0,1000,streetY);C.clip();C.setLineDash([]);
+   for(const[x0,x1,ey]of LEVEL_ENTRY[S.level]||[]){C.beginPath();C.arc(x0,ey,ENTRY_GAP,Math.PI/2,Math.PI*1.5);C.lineTo(x1,ey-ENTRY_GAP);C.arc(x1,ey,ENTRY_GAP,-Math.PI/2,Math.PI/2);C.closePath();
+    C.fillStyle=P.red;C.globalAlpha=.08;C.fill();C.globalAlpha=.5;C.strokeStyle=P.red;C.lineWidth=2;C.setLineDash([5,6]);C.stroke();C.setLineDash([]);C.globalAlpha=1}
+   C.restore();const g=(LEVEL_ENTRY[S.level]||[])[0];if(g)text("no sentries this close to an entrance",500,Math.max(...(LEVEL_ENTRY[S.level]||[]).map(e=>e[2]))-ENTRY_GAP-18,P.red,17,1)}
   if(drag&&drag.place&&tool!=="sentry"){const x=Math.min(drag.x0,drag.x1),y=Math.min(drag.y0,drag.y1),w=Math.abs(drag.x1-drag.x0),h=Math.abs(drag.y1-drag.y0);C.strokeRect(x,y,w,h);
    if(tool==="floor"&&w>=40&&h>=40){const c=floorCost(w,h);text(`costs ${c}`+(c>defBudget()-spent()?": too much":""),x+w/2,y-24,c>defBudget()-spent()?P.red:P.sun,20,1)}}
   const[cx0,cy0]=coreAt();C.setLineDash([3,7]);C.beginPath();C.arc(cx0,cy0,58,0,7);C.stroke();C.restore();
@@ -433,7 +459,10 @@ const lines=(L,pc)=>L.list.map((o,i)=>{const ev=L.ev.filter(e=>e.o===i),s=e=>(e.
   return`<li>${icon(o.k)}<span><b>${K[o.k].n}.</b> ${out.join(" ")}</span></li>`}).join("");
 // Commit is blocked until every strike drone has somewhere to go.
 const unrouted=()=>M().strike.filter(o=>!o.route.length).length;
-const needRoutes=()=>!M().strike.length?`<p><b>Add at least one drone to the strike team.</b></p>`:unrouted()?`<p><b>Every strike drone needs a route before you can commit. ${unrouted()} still ${unrouted()>1?"have":"has"} none.</b></p>`:"";
+// Strike drones can capture the core; recon and support drones can't.
+const capturer=k=>k!==RK&&!K[k].support;
+const noCapturer=()=>M().strike.length>0&&!M().strike.some(o=>capturer(o.k));
+const needRoutes=()=>!M().strike.length?`<p><b>Add at least one drone to the strike team.</b></p>`:noCapturer()?`<p><b>Your team has no drone that can capture the core.</b> Add a breacher, runner or anchor: support drones only help.</p>`:unrouted()?`<p><b>Every strike drone needs a route before you can commit. ${unrouted()} still ${unrouted()>1?"have":"has"} none.</b></p>`:"";
 // What a drone can and can't do, from its numbers: driving into a wall hits with weight x speed;
 // weak floors and plates in these buildings hold and need 3 (all the drones on them added up); sentries drain 10 a tick from the hottest drone.
 const abilities=k=>{const hit=Math.floor(k.w*k.v/10),o=[];
@@ -477,15 +506,17 @@ const ui=()=>{if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}
  $("stats").style.display=m.phase==="attack"?"":"none";
  const card=(k)=>`<li><b>${k.n}</b> · ${k.c}<p>Weight ${k.w} · speed ${k.v*6}/s · sensor ${k.s} · lasts ${(k.e/600).toFixed(1)} s under sentry fire</p><p>${abilities(k)}</p></li>`;
  $("stats").innerHTML=m.phase==="attack"?`<p class="win">Get any strike drone to the heat core to win.</p><h2>Strike drones: can capture the core</h2><ul>${K.filter((k,i)=>i!==RK&&!k.support).map(card).join("")}</ul><h2 style="margin-top:14px">Support drones: can't capture the core</h2><ul>${K.filter(k=>k.support).map(card).join("")}</ul>`:"";
- $("add").innerHTML=K.map((k,i)=>i===RK?"":`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c}${k.support?' <span class="sup">support</span>':""}</span></button>`).join("");
- $("mine").innerHTML=l.map((o,i)=>`<button class="chip" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}</button>`).join("")||"Add drones to the strike team.";
+ const btn=(k,i)=>`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c}</span>${k.support?"":'<span class="tag">captures</span>'}</button>`;
+ $("add").innerHTML=`<div class="grp strike"><h3>Strike drones: can capture the heat core</h3>${K.map((k,i)=>i===RK||k.support?"":btn(k,i)).join("")}</div>`
+  +`<div class="grp support"><h3>Support drones: help, but can't capture</h3>${K.map((k,i)=>k.support?btn(k,i):"").join("")}</div>`;
+ $("mine").innerHTML=l.map((o,i)=>{const cap=capturer(o.k);return`<button class="chip ${o.k===RK?"":cap?"cap":"helper"}" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}${o.k===RK?"":` <span class="mark">${cap?"captures":"support"}</span>`}</button>`}).join("")||"Add drones to the strike team.";
  const o=l[S.sel];
  $("edit").innerHTML=o&&m.phase!=="done"?`<p>${K[o.k].d}</p>`+CTL.filter(c=>!recon||c[0]==="x").map(([k,n,a,b,s,f])=>`<div class="ctl"><label for="r-${k}">${n}</label><button data-d="${k},-1" aria-label="${n} down" ${busy?"disabled":""}>−</button><input type="range" id="r-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${o[k]}" ${busy?"disabled":""}><button data-d="${k},1" aria-label="${n} up" ${busy?"disabled":""}>+</button><output id="o-${k}">${f(o[k])}</output></div>`).join("")+`<div class="rule"><span>If blocked</span>${["Stop","Skip to next point"].map((n,r)=>`<button data-rule="${r}" aria-pressed="${o.r===r}" ${busy?"disabled":""}>${n}</button>`).join("")}</div>`
   +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw in open space to extend it. Drag any point to move it; drop it onto the point next to it to remove it (it turns red first). Tap a point to change its wait.</p>`
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
  $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?(armed===planSig()?"Commit anyway":"Commit attack"):"New match";
- $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0));
+ $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0||noCapturer()));
  $("reset").style.display=recon?"":"none";$("reset").disabled=!!run||awaiting;$("level").disabled=!!run||NET;if(awaiting)$("go").disabled=true;
  $("out").innerHTML=run?"":story()};
 // The defender's panel: budget, trap tools, placed traps, and the selected trap.
@@ -504,7 +535,7 @@ const uiDefend=()=>{const df=M().defence,left=defBudget()-spent(),t=df.traps[pic
 const bare=(go)=>{for(const id of["add","stats","mine","edit"])$(id).innerHTML="";$("budget").textContent="";$("mineh").textContent="";$("stats").style.display="none";
  $("go").textContent=go;$("go").disabled=true;$("reset").style.display="none";$("level").disabled=true};
 const addrs=()=>(netInfo.addrs||[]).map(a=>`<code>${a}</code>`).join(" or ");
-const uiLobby=()=>{bare("Choose a side");const t=netInfo.taken||[false,false];
+const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}bare("Choose a side");const t=netInfo.taken||[false,false];
  $("out").innerHTML=`<h2>LAN match</h2><p>Which side are you playing? The other player opens ${addrs()} on the same network and takes the other side.</p>
  <div class="row"><button data-seat="defender" ${t[0]?"disabled":""}>Defender${t[0]?" (taken)":""}</button><button data-seat="attacker" ${t[1]?"disabled":""}>Attacker${t[1]?" (taken)":""}</button></div>`};
 const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: they open ${addrs()}.</b>`:"";
@@ -574,13 +605,16 @@ const dropEdit=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"H
   if(!d.moved){pick=d.mv;note(`${n} selected. Drag it to move it; tap its red × to remove it.`)}
   // Dragged off the building onto the street: take it out.
   else if((d.y1??0)>=streetY){removeTrap(d.mv)}
+  // A sentry dragged into an entrance's keep-out zone goes back where it was.
+  else if(t.t==="sentry"&&nearEntrance(t.x,t.y)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note(`Too close to an entrance: a sentry must be at least ${ENTRY_GAP} from every way in. It's back where it was.`)}
   else{pick=d.mv;note(d.part==="plate"?"Plate moved.":`${n} moved.`)}}
  else if(d.place){
   if(d.y0>=streetY)note("Traps go inside the building.");
   else if(TRAPS[tool].c>left)note(`Not enough left for a ${TRAPS[tool].n.toLowerCase()} (${TRAPS[tool].c}).`);
   else if(slotsLeft()<(tool==="door"?2:1))note("This building has no room for more traps.");
   else{
-   if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});placed("Sentry")}
+   if(tool==="sentry"&&short&&nearEntrance(d.x0,d.y0))note(`Too close to an entrance: a sentry must be at least ${ENTRY_GAP} from every way in.`);
+   else if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});placed("Sentry")}
    else if(tool==="sentry")note("Tap to place a sentry.");
    else if(tool==="floor"&&!short){const r={x:cx(Math.min(d.x0,x)),y:cy(Math.min(d.y0,y)),w:Math.round(Math.abs(x-d.x0)),h:Math.round(Math.abs(y-d.y0))};
     if(r.w<40||r.h<40)note("Drag a bigger area for the weak floor.");else if(floorCost(r.w,r.h)>left)note(`That weak floor would cost ${floorCost(r.w,r.h)}, but only ${left} is left. Draw a smaller one.`);else{df.traps.push({t:"floor",...r});placed(`Weak floor (${floorCost(r.w,r.h)})`)}}
@@ -703,7 +737,8 @@ const netGo=()=>{const m=M();
  else if(m.phase==="recon"){awaiting=true;wsSend({t:"recon",drone:m.scout});ui()}
  else if(m.phase==="attack")wsSend({t:"attack",strike:m.strike})};
 const onMsg=msg=>{
- if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(!seat)ui();return}
+ if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(stale)return;
  if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")){seat=null;try{sessionStorage.removeItem("pul-seat")}catch{}}ui();return}
  if(msg.t==="mine"){M().defence=msg.defence;return}
  if(msg.t==="known"){netKnown=msg;if(!run&&remote()){recall();all()}return}
@@ -711,7 +746,7 @@ const onMsg=msg=>{
   prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame);return}
  // Between rounds the defender, who knows everything, plays the failed attack out locally.
  if(msg.t==="strike"){startRun(msg.list,1,msg.round);return}
- if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round,past:msg.past,recon:[],strike:msg.strike};netKnown=null;
+ if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round||1,past:msg.past||[{recon:msg.recon||[],strike:msg.strike,won:false,defence:msg.defence}],recon:[],strike:msg.strike};netKnown=null;
   if(msg.played){recall();all()}else playAttack();return}
  if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;
   if(S.level!==msg.level){S.level=msg.level;$("level").value=S.level}
@@ -724,7 +759,7 @@ const onMsg=msg=>{
   if(!run){recall();all()}else ui()}};
 const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
  ws.onmessage=e=>onMsg(JSON.parse(e.data));
- ws.onopen=()=>{let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
+ ws.onopen=()=>{if(stale)return;let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}
@@ -733,7 +768,10 @@ const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));
  if(Array.isArray(s?.m))for(const m of s.m){m.round??=1;m.past??=[]}
  // Measure each building: how many pieces it uses and where its core starts.
  S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
-  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0)});
+  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0);
+  // The street-side wall is the public shell below the middle; its solid stretches leave the entrances between them.
+  const pub=E.known(0)>>>0,wall=ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600&&p.up&&!p.a).sort((a,b)=>a.x-b.x),ey=Math.max(...ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y));
+  LEVEL_ENTRY[l]=[];let at=0;for(const p of wall){if(p.x>at+1)LEVEL_ENTRY[l].push([at,p.x,ey]);at=Math.max(at,p.x+p.w)}if(at<999)LEVEL_ENTRY[l].push([at,1000,ey])});
  try{mode=+(localStorage.getItem("pul-mode")||0)%3}catch{}$("mode").textContent=MODES[mode];
  S=ok(s)&&!NET?s:start();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
 window.claude?.hot?.snapshot?.(()=>S);
