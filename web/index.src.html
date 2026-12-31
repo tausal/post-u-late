@@ -37,6 +37,15 @@ h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;lette
 .chip svg{width:26px;height:26px}
 #add{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 #add .sup{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+/* Strike drones (can capture the core) come first and stand out; support drones are dashed and quieter. */
+#add .grp{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#add .grp h3{grid-column:1/-1;margin:8px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
+#add .strike h3{color:var(--paper)}#add .support h3{color:var(--muted);font-weight:600}
+#add .strike button{border:2px solid var(--sun);background:#fff3e8}
+#add .support button{border-style:dashed;background:transparent}
+#add .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}
+.chip.cap{border:2px solid var(--sun)}.chip.helper{border-style:dashed}
+.chip .mark{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}.chip.helper .mark{color:var(--muted)}
 #add button{padding:8px 2px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.2}
 #add button span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
 #add svg{width:30px;height:30px}
@@ -202,7 +211,9 @@ const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
 // LAN play (server/src/main.rs serves this page with window.LAN set). Seat and token live in sessionStorage, so each
 // tab is its own player and a reload takes the same seat back. One match lives on the server; this
 // browser holds one seat. Before the reveal, the attacker's world is only what the server says its drones saw.
-const NET=!!window.LAN;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
+const NET=!!window.LAN;
+// Must match PROTOCOL in server/src/main.rs; a tab left open across a server update is told to reload.
+const PROTOCOL=4;let stale=false;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
 // The defender edits the defence at the start (defend) and between rounds (revise: up to two changes).
 const editing=()=>M().phase==="defend"||M().phase==="revise";
 const CHANGES=2;
@@ -269,7 +280,10 @@ const refs=()=>{C.font="600 18px Archivo,sans-serif";C.fillStyle=P.ref;C.textAli
  C.fillText("STREET",500,streetY+24);
  for(const[n,x,y]of ROOMS[S.level]||[])if(went.some(p=>p.some(([a,b])=>Math.abs(a-x)<170&&Math.abs(b-y)<170)))C.fillText(n.toUpperCase(),x,y);if(ls)C.letterSpacing="0px"};
 
-const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore()};
+// Drones that can capture carry a small heat-core badge (carmine rings and dot) at their shoulder.
+const badge=(k,x,y,z)=>{if(!capturer(k))return;const bx=x+17*z,by=y-17*z;C.save();C.fillStyle=P.paper;C.beginPath();C.arc(bx,by,9*z,0,7);C.fill();
+ C.strokeStyle=P.red;C.lineWidth=2;C.beginPath();C.arc(bx,by,8*z,0,7);C.stroke();C.fillStyle=P.red;C.beginPath();C.arc(bx,by,3.5*z,0,7);C.fill();C.restore()};
+const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore();badge(k,x,y,z)};
 // Map lettering: labels in spaced capitals, measurements in italic.
 const text=(t,x,y,c=P.line,s=24,it=0)=>{const z=cv.clientWidth<480?1.45:1,ls="letterSpacing"in C;C.font=`${it?"italic 600":"700"} ${s*z}px Archivo,sans-serif`;if(ls)C.letterSpacing=it?"0px":`${2.5*z}px`;
  C.lineJoin="round";C.lineWidth=8;C.strokeStyle=c===P.ink?P.paper:P.bg;C.fillStyle=c;C.textAlign="center";C.textBaseline="middle";const u=it?t:t.toUpperCase();C.strokeText(u,x,y);C.fillText(u,x,y);if(ls)C.letterSpacing="0px"};
@@ -445,7 +459,10 @@ const lines=(L,pc)=>L.list.map((o,i)=>{const ev=L.ev.filter(e=>e.o===i),s=e=>(e.
   return`<li>${icon(o.k)}<span><b>${K[o.k].n}.</b> ${out.join(" ")}</span></li>`}).join("");
 // Commit is blocked until every strike drone has somewhere to go.
 const unrouted=()=>M().strike.filter(o=>!o.route.length).length;
-const needRoutes=()=>!M().strike.length?`<p><b>Add at least one drone to the strike team.</b></p>`:unrouted()?`<p><b>Every strike drone needs a route before you can commit. ${unrouted()} still ${unrouted()>1?"have":"has"} none.</b></p>`:"";
+// Strike drones can capture the core; recon and support drones can't.
+const capturer=k=>k!==RK&&!K[k].support;
+const noCapturer=()=>M().strike.length>0&&!M().strike.some(o=>capturer(o.k));
+const needRoutes=()=>!M().strike.length?`<p><b>Add at least one drone to the strike team.</b></p>`:noCapturer()?`<p><b>Your team has no drone that can capture the core.</b> Add a breacher, runner or anchor: support drones only help.</p>`:unrouted()?`<p><b>Every strike drone needs a route before you can commit. ${unrouted()} still ${unrouted()>1?"have":"has"} none.</b></p>`:"";
 // What a drone can and can't do, from its numbers: driving into a wall hits with weight x speed;
 // weak floors and plates in these buildings hold and need 3 (all the drones on them added up); sentries drain 10 a tick from the hottest drone.
 const abilities=k=>{const hit=Math.floor(k.w*k.v/10),o=[];
@@ -489,15 +506,17 @@ const ui=()=>{if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}
  $("stats").style.display=m.phase==="attack"?"":"none";
  const card=(k)=>`<li><b>${k.n}</b> · ${k.c}<p>Weight ${k.w} · speed ${k.v*6}/s · sensor ${k.s} · lasts ${(k.e/600).toFixed(1)} s under sentry fire</p><p>${abilities(k)}</p></li>`;
  $("stats").innerHTML=m.phase==="attack"?`<p class="win">Get any strike drone to the heat core to win.</p><h2>Strike drones: can capture the core</h2><ul>${K.filter((k,i)=>i!==RK&&!k.support).map(card).join("")}</ul><h2 style="margin-top:14px">Support drones: can't capture the core</h2><ul>${K.filter(k=>k.support).map(card).join("")}</ul>`:"";
- $("add").innerHTML=K.map((k,i)=>i===RK?"":`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c}${k.support?' <span class="sup">support</span>':""}</span></button>`).join("");
- $("mine").innerHTML=l.map((o,i)=>`<button class="chip" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}</button>`).join("")||"Add drones to the strike team.";
+ const btn=(k,i)=>`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c}</span>${k.support?"":'<span class="tag">captures</span>'}</button>`;
+ $("add").innerHTML=`<div class="grp strike"><h3>Strike drones: can capture the heat core</h3>${K.map((k,i)=>i===RK||k.support?"":btn(k,i)).join("")}</div>`
+  +`<div class="grp support"><h3>Support drones: help, but can't capture</h3>${K.map((k,i)=>k.support?btn(k,i):"").join("")}</div>`;
+ $("mine").innerHTML=l.map((o,i)=>{const cap=capturer(o.k);return`<button class="chip ${o.k===RK?"":cap?"cap":"helper"}" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}${o.k===RK?"":` <span class="mark">${cap?"captures":"support"}</span>`}</button>`}).join("")||"Add drones to the strike team.";
  const o=l[S.sel];
  $("edit").innerHTML=o&&m.phase!=="done"?`<p>${K[o.k].d}</p>`+CTL.filter(c=>!recon||c[0]==="x").map(([k,n,a,b,s,f])=>`<div class="ctl"><label for="r-${k}">${n}</label><button data-d="${k},-1" aria-label="${n} down" ${busy?"disabled":""}>−</button><input type="range" id="r-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${o[k]}" ${busy?"disabled":""}><button data-d="${k},1" aria-label="${n} up" ${busy?"disabled":""}>+</button><output id="o-${k}">${f(o[k])}</output></div>`).join("")+`<div class="rule"><span>If blocked</span>${["Stop","Skip to next point"].map((n,r)=>`<button data-rule="${r}" aria-pressed="${o.r===r}" ${busy?"disabled":""}>${n}</button>`).join("")}</div>`
   +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw in open space to extend it. Drag any point to move it; drop it onto the point next to it to remove it (it turns red first). Tap a point to change its wait.</p>`
   +`<div class="row"><button id="undo" ${busy||!o.route.length?"disabled":""}>Undo point</button><button id="clear" ${busy||!o.route.length?"disabled":""}>Clear route</button>${recon?"":`<button id="rm" ${busy?"disabled":""}>Remove ${K[o.k].n.toLowerCase()}</button>`}</div>`:"";
  // The main button moves the match on; the second one ends recon early.
  $("go").textContent=run?"Skip":recon?`Send drone ${m.recon.length+1}`:m.phase==="attack"?(armed===planSig()?"Commit anyway":"Commit attack"):"New match";
- $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0));
+ $("go").disabled=!run&&(recon?!l[0].route.length:m.phase==="attack"&&(!l.length||unrouted()>0||noCapturer()));
  $("reset").style.display=recon?"":"none";$("reset").disabled=!!run||awaiting;$("level").disabled=!!run||NET;if(awaiting)$("go").disabled=true;
  $("out").innerHTML=run?"":story()};
 // The defender's panel: budget, trap tools, placed traps, and the selected trap.
@@ -516,7 +535,7 @@ const uiDefend=()=>{const df=M().defence,left=defBudget()-spent(),t=df.traps[pic
 const bare=(go)=>{for(const id of["add","stats","mine","edit"])$(id).innerHTML="";$("budget").textContent="";$("mineh").textContent="";$("stats").style.display="none";
  $("go").textContent=go;$("go").disabled=true;$("reset").style.display="none";$("level").disabled=true};
 const addrs=()=>(netInfo.addrs||[]).map(a=>`<code>${a}</code>`).join(" or ");
-const uiLobby=()=>{bare("Choose a side");const t=netInfo.taken||[false,false];
+const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}bare("Choose a side");const t=netInfo.taken||[false,false];
  $("out").innerHTML=`<h2>LAN match</h2><p>Which side are you playing? The other player opens ${addrs()} on the same network and takes the other side.</p>
  <div class="row"><button data-seat="defender" ${t[0]?"disabled":""}>Defender${t[0]?" (taken)":""}</button><button data-seat="attacker" ${t[1]?"disabled":""}>Attacker${t[1]?" (taken)":""}</button></div>`};
 const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: they open ${addrs()}.</b>`:"";
@@ -718,7 +737,8 @@ const netGo=()=>{const m=M();
  else if(m.phase==="recon"){awaiting=true;wsSend({t:"recon",drone:m.scout});ui()}
  else if(m.phase==="attack")wsSend({t:"attack",strike:m.strike})};
 const onMsg=msg=>{
- if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(!seat)ui();return}
+ if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(stale)return;
  if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")){seat=null;try{sessionStorage.removeItem("pul-seat")}catch{}}ui();return}
  if(msg.t==="mine"){M().defence=msg.defence;return}
  if(msg.t==="known"){netKnown=msg;if(!run&&remote()){recall();all()}return}
@@ -726,7 +746,7 @@ const onMsg=msg=>{
   prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame);return}
  // Between rounds the defender, who knows everything, plays the failed attack out locally.
  if(msg.t==="strike"){startRun(msg.list,1,msg.round);return}
- if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round,past:msg.past,recon:[],strike:msg.strike};netKnown=null;
+ if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round||1,past:msg.past||[{recon:msg.recon||[],strike:msg.strike,won:false,defence:msg.defence}],recon:[],strike:msg.strike};netKnown=null;
   if(msg.played){recall();all()}else playAttack();return}
  if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;
   if(S.level!==msg.level){S.level=msg.level;$("level").value=S.level}
@@ -739,7 +759,7 @@ const onMsg=msg=>{
   if(!run){recall();all()}else ui()}};
 const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
  ws.onmessage=e=>onMsg(JSON.parse(e.data));
- ws.onopen=()=>{let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
+ ws.onopen=()=>{if(stale)return;let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}

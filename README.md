@@ -30,7 +30,7 @@ Playback (the button next to Speed): Live plays everything at once; Director slo
     ./build.sh
     cargo run --release -p server
 
-The server prints its address (port 8787, or set `PORT`). Both players open it in a browser on the same network and pick a side. The defence and the recon flights stay on the server: the attacker's browser only receives what its drones saw. Once the attack is committed, the whole match is revealed and both browsers play the attack out. Opening `web/index.html` directly still plays on one device.
+The server prints its address (port 8787, or set `PORT`). The page is built into the server, so after pulling or rebuilding, restart the server: an old server keeps serving the old page, and a browser tab left open across an update is told to reload. Both players open it in a browser on the same network and pick a side. The defence and the recon flights stay on the server: the attacker's browser only receives what its drones saw. Once the attack is committed, the whole match is revealed and both browsers play the attack out. Opening `web/index.html` directly still plays on one device.
 
 ## Check that native and WASM agree
 
