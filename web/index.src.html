@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Blind launch</title>
-<meta name="claude:search" content="A physics puzzle game played on a hidden field. The player chooses a small collection of geometric objects, sets exact entry point, heading, speed and release time, then launches and watches their properties decide what happens. Only the apartment's outer walls are known; the captain sends in drones whose sensors map the interior, and the blueprint is reconstructed from what they see. Three recon drones with limited batteries and forward-facing cameras map it one at a time; then the captain commits a single attack plan that plays out with no further intervention. Drones walk routes the player draws. Drawn as a blueprint: white linework on blue. Also described as a strategy prototype or trajectory game.">
+<html lang="en"><head><meta charset="utf-8"><title>POST-U-LATE</title>
+<meta name="claude:search" content="POST-U-LATE (styled so it reads PST-U-LATE: pssst, you're late), a two-player strategy game: a defender fortifies a building, an attacker sends recon drones in, then commits one attack on the heat core. A physics puzzle game played on a hidden field. The player chooses a small collection of geometric objects, sets exact entry point, heading, speed and release time, then launches and watches their properties decide what happens. Only the apartment's outer walls are known; the captain sends in drones whose sensors map the interior, and the blueprint is reconstructed from what they see. Three recon drones with limited batteries and forward-facing cameras map it one at a time; then the captain commits a single attack plan that plays out with no further intervention. Drones walk routes the player draws. Drawn as a blueprint: white linework on blue. Also described as a strategy prototype or trajectory game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..800;1,75..125,400..800&display=swap">
 <style>
@@ -18,6 +18,8 @@ button:disabled{opacity:.4;cursor:default}
 main{max-width:1100px;margin:auto;padding:14px 16px 110px;display:grid;gap:16px}
 header{display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:12px}
 h1{font-size:clamp(19px,5vw,26px);font-stretch:125%;font-weight:800;line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.14em}
+/* The O is a faint hollow outline, so the name reads PST-U-LATE: pssst, you're late. */
+h1 .ghost{color:transparent;-webkit-text-stroke:1px var(--line);opacity:.55}
 h1 small{display:block;font-size:12px;font-weight:500;font-style:italic;letter-spacing:.04em;text-transform:none;color:var(--muted);margin-top:4px}
 select{min-height:44px;background:var(--deep);border:1px solid var(--line);border-radius:3px;padding:0 10px}
 canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;display:block;outline:2px solid var(--paper);outline-offset:4px;box-shadow:0 2px 0 10px var(--deep);touch-action:manipulation}
@@ -25,7 +27,7 @@ canvas{max-width:calc(100% - 12px);max-height:calc(50vh - 12px);margin:6px auto;
 @media(min-width:820px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:32px;align-items:start}header{grid-column:1/-1}#field{grid-row:2/span 5}canvas{max-height:calc(100vh - 190px);margin:6px}}
 </style>
 <main>
-<header><h1>Blind launch<small>Recon with three drones, then commit one attack</small></h1><select id="level" aria-label="Environment"></select></header>
+<header><h1 aria-label="POST-U-LATE" title="pssst, you’re late"><span aria-hidden="true">P<span class="ghost">O</span>ST-U-LATE</span><small>Recon with three drones, then commit one attack</small></h1><div class="row"><button id="leave" hidden>Leave room</button><button id="design">Level editor</button><select id="vs" aria-label="Opponent"></select><span id="clock" class="clock" hidden aria-label="Challenge time"></span><select id="level" aria-label="Building"></select></div></header>
 <section id="field"><canvas id="c" width="1000" height="1200" aria-label="The apartment blueprint. Only the outer walls and what your drones have seen are drawn. Draw on it to plan the selected agent's route."></canvas><p id="status" class="status" aria-live="polite"></p></section>
 <section id="out" aria-live="polite"></section>
 <style>
@@ -44,6 +46,12 @@ h2{font-size:12px;font-weight:700;margin:0 0 10px;text-transform:uppercase;lette
 #add .strike button{border:2px solid var(--sun);background:#fff3e8}
 #add .support button{border-style:dashed;background:transparent}
 #add .tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}
+.rooms{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+#out .rooms li{border:1px solid var(--line);border-radius:3px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#out .rooms li.me{border:2px solid var(--sun)}
+.rooms .meta{font-size:13px;color:var(--muted)}
+.rooms code,.invite code{font-size:13px}
+.newroom{display:flex;gap:8px;flex-wrap:wrap}.newroom input{min-height:44px;flex:1;min-width:10ch;border:1px solid var(--line);border-radius:3px;background:var(--night);padding:0 10px}
 .chip.cap{border:2px solid var(--sun)}.chip.helper{border-style:dashed}
 .chip .mark{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--sun)}.chip.helper .mark{color:var(--muted)}
 #add button{padding:8px 2px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.2}
@@ -70,6 +78,9 @@ p{margin:0 0 10px;max-width:60ch}
 <section><h2 id="mineh">Your drones</h2><div class="row" id="mine"></div></section>
 <section id="edit"></section>
 <style>
+#edit .checks{list-style:none;margin:10px 0;padding:0;display:grid;gap:4px}#edit .checks li{display:flex;gap:8px}#edit .ok{color:var(--sun);font-weight:800}#edit .no{color:var(--red,#c42a45);font-weight:800}
+#edit textarea{width:100%;box-sizing:border-box;margin-top:8px;background:var(--night);border:1px solid var(--line);border-radius:3px;padding:8px;font:12px ui-monospace,monospace;color:inherit}
+header .clock{align-self:center;font-weight:800;font-variant-numeric:tabular-nums;color:var(--sun);min-width:4ch}
 #out ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 #out li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start}
 #out svg{width:28px;height:28px}
@@ -83,9 +94,11 @@ p{margin:0 0 10px;max-width:60ch}
 {
 const WASM="@@WASM@@";
 const $=i=>document.getElementById(i);
-const LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing","Covered market","Municipal archive","Old bathhouse","Cinema 17","Bus depot"];
+// Buildings: the built-in ones (compiled into the simulation), then any designed in the level editor.
+const BUILTIN=10;
+const BUILTIN_LV=["The apartment","Studio 04","Two-bedroom flat","Courtyard house","Hotel wing","Covered market","Municipal archive","Old bathhouse","Cinema 17","Bus depot"];
 // Room names, drawn on the blueprint only. Positions are in chart units.
-const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
+const BUILTIN_ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["Hall",800,530],["Boiler room",700,262]],
  [["Bath",177,215],["Sleep",545,300],["Kitchen",245,670],["Living",630,745]],
  [["Bed 1",225,190],["Bed 2",620,260],["Bath",165,595],["Hall",515,552],["Kitchen",865,855],["Lounge",490,935]],
  [["Dining",498,246],["West",165,669],["East",830,495],["Foyer",505,960]],
@@ -95,6 +108,14 @@ const ROOMS=[[["Living room",300,700],["Kitchen",800,965],["Bedroom",300,440],["
  [["Gallery",500,155],["Bath",820,390],["Vestibule",480,985]],
  [["Screen 1",260,395],["Screen 2",735,395],["Foyer",470,980]],
  [["Office",120,160],["Service",475,685],["Bay 3",850,700]]];
+let LV=[...BUILTIN_LV],ROOMS=[...BUILTIN_ROOMS];
+// Designed buildings: {name, pieces: [[kind, x, y, w, h, a, b, up]], pub: bit per public piece, rooms, design}.
+// Saved in this browser; the design is kept so the building can be edited again.
+let customs=[];
+const loadCustoms=()=>{try{customs=JSON.parse(localStorage.getItem("pul-buildings")||"[]").filter(c=>c&&typeof c.name==="string"&&Array.isArray(c.pieces)&&c.pieces.length<=24&&c.pieces[0]?.[0]===6&&c.design)}catch{customs=[]}};
+const saveCustoms=()=>{try{localStorage.setItem("pul-buildings",JSON.stringify(customs))}catch{}};
+// Load building l (the current one by default) into world w, keeping only the pieces in exists.
+const loadWorld=(w,exists,l=S.level)=>{if(l<BUILTIN){E.load(w,l,exists);return}const c=customs[l-BUILTIN];E.custom(w);c.pieces.forEach((p,i)=>{if(exists>>>i&1)E.put(w,i,...p)});E.set_public(w,c.pub)};
 // These mirror KINDS in sim/src/lib.rs, for display only (w weight, v walking speed in tenths per tick, e heat,
 // s sensor range). The simulation has its own copy.
 const K=[
@@ -126,7 +147,7 @@ const SEGS=16,FULL=(1<<SEGS)-1;
 // Defender's traps. Each costs part of the defence budget and becomes one or two simulation pieces.
 const TRAPS={
  sentry:{n:"Sentry",c:30,d:"Drains the hottest drone in range (190). Tap to place it."},
- floor:{n:"Weak floor",c:6,from:1,d:"Holds 3 in total: every drone on it counts, so a breacher or anchor falls through, and so do two light drones together. Costs 5 plus 1 for every 50 × 50 of area. Drag to draw it."},
+ floor:{n:"Weak floor",c:9,from:1,d:"Holds 3 in total: every drone on it counts, so a breacher or anchor falls through, and so do two light drones together. Costs 8 plus 1 for every 40 × 40 of area, and must be at least 240 from every entrance, like a sentry. Drag to draw it."},
  door:{n:"Door trap",c:25,d:"A door left open in a doorway, and a plate that slams it shut. Drag across a doorway for the door, then tap where its plate goes."}};
 const DEF_BUDGET=100;
 // A building's own hazards come out of the defence budget, at the prices a defender pays for them, so a building
@@ -142,12 +163,20 @@ const LEVEL_N=[],LEVEL_CORE=[];
 // inside before anything can fire on them. The building's own sentries are exempt.
 const LEVEL_ENTRY=[],ENTRY_GAP=240;
 const entryDist=(x,y,[x0,x1,ey])=>Math.hypot(Math.max(x0-x,0,x-x1),y-ey);
+// Plates and weak floors can't overlap: a plate on a floor could only be pressed by losing the drone on it.
+const overlap=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+const onFloor=r=>levelPieces.some(p=>p.k===2&&overlap(r,p)),onPlate=r=>levelPieces.some(p=>p.k===3&&overlap(r,p));
 const nearEntrance=(x,y)=>(LEVEL_ENTRY[S.level]||[]).some(g=>entryDist(x,y,g)<ENTRY_GAP);
+// The same keep-out for weak floors: no part of one may come within ENTRY_GAP of an entrance (no deadly doormats).
+const rectNearEntrance=(x,y,w,h)=>(LEVEL_ENTRY[S.level]||[]).some(([x0,x1,ey])=>Math.hypot(Math.max(x0-(x+w),0,x-x1),Math.max(ey-(y+h),0,y-ey))<ENTRY_GAP);
 const fresh=()=>({phase:"defend",round:1,past:[],defence:{core:null,traps:[]},recon:[],scout:{k:RK,x:470,t:0,r:0,route:[[470,820,0],[470,680,20],[300,680,0]]},strike:[],result:null});
 const start=()=>({level:0,sel:0,m:LV.map(fresh)});
 // known: bit per piece mapped so far, over every run. flash: when each piece was first seen during the live run.
 // scouted: what recon had mapped when the attack was committed, for the debrief.
 // seg: per piece, which stretches are mapped. levelPieces: the level as built. streetY: where the street starts.
+// damage: piece -> standing (1) or not (0), for every piece an earlier run changed: broken walls, collapsed floors,
+// pressed plates and the doors they moved. Every later run in the match starts from it.
+let damage={};
 // curRound: the round being replayed, so trails know where they belong.
 let curRound=1;
 // lastSeen: traps the attacker saw in an earlier round, as they were then ({round, parts}). The defender may have
@@ -160,7 +189,7 @@ const i32=(p,n)=>new Int32Array(E.memory.buffer,p,n);
 const objs=(w,n)=>{const a=i32(E.objects(w),54);return Array.from({length:n},(_,i)=>({x:a[i*9]/10,y:a[i*9+1]/10,vx:a[i*9+2],vy:a[i*9+3],e:a[i*9+4],s:a[i*9+5],lx:a[i*9+6]/1000,ly:a[i*9+7]/1000,b:a[i*9+8]}))};
 const pieces=w=>{const a=i32(E.pieces(w),384);return Array.from({length:48},(_,i)=>{const [k,x,y,W,h,A,B,up]=a.slice(i*8,i*8+8);return{i,k,x,y,w:W,h,a:A,b:B,up}}).filter(p=>p.k)};
 const events=w=>{const n=E.event_count(w),a=i32(E.events(w),n*5);return Array.from({length:n},(_,i)=>({t:a[i*5],e:a[i*5+1],o:a[i*5+2],p:a[i*5+3],n:a[i*5+4]}))};
-const setup=(w,list,exists=0xffffffff)=>{E.load(w,S.level,exists);applyDefence(w,exists);for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
+const setup=(w,list,exists=0xffffffff)=>{loadWorld(w,exists);applyDefence(w,exists);for(const k in damage)if(exists>>>k&1)E.set_up(w,+k,damage[k]);for(const o of list){E.add_walker(w,o.k,o.x,o.t*6,o.r);for(const[x,y,wt]of o.route)E.waypoint(w,x,y,wt*6)}};
 const save=()=>{if(NET)return;try{localStorage.setItem("blind-launch-defend",JSON.stringify(S))}catch{}};
 const M=()=>S.m[S.level];
 // The defence as simulation pieces: the moved core replaces piece 0, traps follow the building's own pieces.
@@ -177,8 +206,8 @@ const defence=()=>{const d=curDef||M().defence,out=[];let i=LEVEL_N[S.level];
   else{const di=i++;out.push({i:di,k:1,x:t.x,y:t.y,w:t.w,h:t.h,a:0,b:0,up:0});if(t.px!=null)out.push({i:i++,k:3,x:t.px-70,y:t.py-45,w:140,h:90,a:3,b:di,up:1})}}
  return out.filter(p=>p.i<32)};
 const applyDefence=(w,exists)=>{for(const p of defence())if(exists>>>p.i&1)E.put(w,p.i,p.k,p.x,p.y,p.w,p.h,p.a,p.b,p.up)};
-// A weak floor costs 5 plus 1 for every 2,500 square units (50 x 50); other traps have a fixed price.
-const floorCost=(w,h)=>5+Math.ceil(w*h/2500);
+// A weak floor costs 8 plus 1 for every 1,600 square units (40 x 40); other traps have a fixed price.
+const floorCost=(w,h)=>8+Math.ceil(w*h/1600);
 const trapCost=t=>t.t==="floor"?floorCost(t.w,t.h):TRAPS[t.t].c;
 const spent=()=>M().defence.traps.reduce((a,t)=>a+(t.gone?0:trapCost(t)),0);
 // Mapping covers 32 pieces, so traps must fit in what the building leaves free.
@@ -213,9 +242,14 @@ const setupKnown=(w,list)=>{E.blank(w);const items=[],at={};
 // browser holds one seat. Before the reveal, the attacker's world is only what the server says its drones saw.
 const NET=!!window.LAN;
 // Must match PROTOCOL in server/src/main.rs; a tab left open across a server update is told to reload.
-const PROTOCOL=4;let stale=false;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
+const PROTOCOL=5;let stale=false;
+// Stamped by build.sh from the page and simulation contents. The LAN server reads the same stamp from the page built
+// into it, so any difference in rules or code between this tab and the host shows as "reload".
+const BUILD="@@BUILD@@";
+// The room this tab is in (from the server), the room it was invited to (?room=CODE), and a room it just created.
+let room=null,invited=new URLSearchParams(location.search).get("room"),created=null;let ws=null,seat=null,netInfo={},netKnown=null,awaiting=false;
 // The defender edits the defence at the start (defend) and between rounds (revise: up to two changes).
-const editing=()=>M().phase==="defend"||M().phase==="revise";
+const editing=()=>!M().vs&&(M().phase==="defend"||M().phase==="revise");
 const CHANGES=2;
 // Changes this round: traps added, moved or removed since the round started.
 const changes=()=>{const m=M(),was=m.roundStart||[];return m.defence.traps.filter((t,i)=>{const o=was[i];return!o?!t.gone:!!t.gone!==!!o.gone||(!t.gone&&JSON.stringify({...t,gone:0})!==JSON.stringify({...o,gone:0}))}).length};
@@ -235,19 +269,21 @@ const advanceRemote=(r,n)=>{r.tick+=n;const now=performance.now();
 const advance=(r,n)=>{if(r.remote)return advanceRemote(r,n);let d=0;while(n--&&!(d&1)){d=E.step(0);if(E.tick(0)%4===0||d&1)objs(0,r.list.length).forEach((q,i)=>{if(q.s)r.path[i].push([q.x,q.y])})}
  // Note pieces seen for the first time, so the live view can sketch them in.
  if(r.live){const now=performance.now();for(let k=0;k<32;k++){const m=E.seen(0,k),fresh=m&~seg[k]&~(r.seg[k]||0);if(fresh)flash[k]={t:now,m:fresh};r.seg[k]=m}}return d};
-const begin=list=>{const r={list:list.map(o=>({...o})),path:list.map(()=>[])};setup(0,r.list);return r};
+const begin=list=>{const r={list:list.map(o=>({...o})),path:list.map(()=>[])};setup(0,r.list);r.start=Object.fromEntries(pieces(0).map(p=>[p.i,p.up]));return r};
 // Every past launch stays on the chart as a trail; older ones fade.
-const finish=(r,d)=>{known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>{seg[k]|=m;if(m&&!(base>>>k&1))imp[k]=(imp[k]||0)+1});trails.push({list:r.list,path:r.path,end:objs(0,r.list.length),round:r.round||curRound});if(trails.length>12)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
+const finish=(r,d)=>{for(const p of pieces(0))if(r.start&&p.i in r.start&&p.up!==r.start[p.i])damage[p.i]=p.up;known|=E.known(0)>>>0;segsOf(0).forEach((m,k)=>{seg[k]|=m;if(m&&!(base>>>k&1))imp[k]=(imp[k]||0)+1});trails.push({list:r.list,path:r.path,end:objs(0,r.list.length),round:r.round||curRound});if(trails.length>12)trails.shift();last={list:r.list,ev:events(0),end:objs(0,r.list.length),pc:pieces(0),won:!!(d&2)}};
 // The map and trails are rebuilt by replaying past runs: same inputs, same result.
 // The attacker's map in LAN play: the stretches the server sent, plus past flights for trails and the story.
-const netRecall=()=>{flash={};trails=[];last=null;imp={};lastSeen={};E.load(0,S.level,0);base=E.known(0)>>>0;const kn=netKnown;
- if(!kn){known=base;seg=segsOf(0);E.load(0,S.level,base);levelPieces=pieces(0)}
+const netRecall=()=>{flash={};trails=[];last=null;imp={};lastSeen={};loadWorld(0,0);base=E.known(0)>>>0;const kn=netKnown;
+ if(!kn){known=base;seg=segsOf(0);loadWorld(0,base);levelPieces=pieces(0)}
  else{known=kn.known>>>0;seg=kn.seg.slice();levelPieces=kn.parts.map(partRow);for(const[k,round,rows]of kn.ghosts||[])lastSeen[k]={round,parts:rows.map(partRow)};M().recon=kn.recon;M().round=kn.round||1;
   for(const r of kn.runs){for(let k=0;k<32;k++)if((r.bits>>>k&1)&&!(base>>>k&1))imp[k]=(imp[k]||0)+1}
   for(const r of kn.runs.slice(-12))trails.push({list:r.list,path:r.path,end:r.end.map(objRow),round:r.round||1});
   const r=kn.runs[kn.runs.length-1];if(r)last={list:r.list,ev:r.ev.map(e=>({t:e[0],e:e[1],o:e[2],p:e[3],n:e[4]})),end:r.end.map(objRow),pc:r.pc.map(partRow),won:!!r.won}}
  streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;scouted=known;scoutedSeg=seg.slice()};
-const recall=skipFinal=>{imp={};lastSeen={};if(remote()){netRecall();return}E.load(0,S.level,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
+const recall=skipFinal=>{imp={};lastSeen={};if(remote()){netRecall();return}
+ // A LAN defender doesn't see the attacker's flights: its damage comes from the server until the reveal.
+ if(!(NET&&seat==="defender"&&M().phase!=="done"))damage={};loadWorld(0,0);known=base=E.known(0)>>>0;seg=segsOf(0);flash={};trails=[];last=null;
  setup(0,[]);levelPieces=pieces(0);streetY=Math.max(...levelPieces.filter(p=>base>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y+p.h),0)||1024;
  // Every earlier round's flights and strike, then this round's flights. After the match, the last round's strike is
  // replayed too (or left out with skipFinal, to play it live); the debrief compares against the map before it.
@@ -256,12 +292,18 @@ const recall=skipFinal=>{imp={};lastSeen={};if(remote()){netRecall();return}E.lo
   const final=done&&ri===rounds.length-1;if(final){scouted=known;scoutedSeg=seg.slice();for(const k in lastSeen)scoutedSeg[k]||=FULL;snap=1}
   if(rd.strike&&!(final&&skipFinal)){const r=begin(rd.strike);finish(r,advance(r,9999))}
   // The round is over: the traps seen in it become last-seen snapshots, in that round's positions.
-  if(ri<rounds.length-1){setup(0,[]);for(const p of pieces(0))if(p.i>=LEVEL_N[S.level]&&p.i<32&&seg[p.i]){lastSeen[p.i]={round:ri+1,parts:parts(p,p.k===1?seg[p.i]:FULL).map(r=>({...p,...r}))};seg[p.i]=0}}});
- curDef=null;
+  if(ri<rounds.length-1){setup(0,[]);const was=pieces(0);for(const p of was)if(p.i>=LEVEL_N[S.level]&&p.i<32&&seg[p.i]){lastSeen[p.i]={round:ri+1,parts:parts(p,p.k===1?seg[p.i]:FULL).map(r=>({...p,...r}))};seg[p.i]=0}
+   // A trap the defender added, moved or removed between rounds starts fresh; damage to anything else stays.
+   curDef=rounds[ri+1].defence||null;setup(0,[]);const now=Object.fromEntries(pieces(0).map(p=>[p.i,p]));
+   for(const p of was){const q=now[p.i];if(p.i>=LEVEL_N[S.level]&&(!q||q.k!==p.k||q.x!==p.x||q.y!==p.y||q.w!==p.w||q.h!==p.h))delete damage[p.i]}
+   for(const k in now)if(+k>=LEVEL_N[S.level]&&!was.some(p=>p.i===+k))delete damage[k]}});
+ curDef=null;setup(0,[]);levelPieces=pieces(0);
  if(!snap){scouted=known;scoutedSeg=seg.slice()}curRound=m.round||1};
 
 // plan.end: how each forecast ends, so a flat battery can be marked where it happens.
-const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s)};
+const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s);
+ // Where the forecast presses a plate, and with how much weight.
+ const ps=pieces(1);plan.press=events(1).filter(e=>e.e===6).map(e=>{const q=ps.find(p=>p.i===e.p);return q&&{x:q.x+q.w/2,y:q.y+q.h/2,n:e.n}}).filter(Boolean)};
 
 // The sheet: ivory paper with a faint ruled grid and paper grain. Drawn once.
 const sheet=document.createElement("canvas");sheet.width=1000;sheet.height=1200;
@@ -283,7 +325,9 @@ const refs=()=>{C.font="600 18px Archivo,sans-serif";C.fillStyle=P.ref;C.textAli
 // Drones that can capture carry a small heat-core badge (carmine rings and dot) at their shoulder.
 const badge=(k,x,y,z)=>{if(!capturer(k))return;const bx=x+17*z,by=y-17*z;C.save();C.fillStyle=P.paper;C.beginPath();C.arc(bx,by,9*z,0,7);C.fill();
  C.strokeStyle=P.red;C.lineWidth=2;C.beginPath();C.arc(bx,by,8*z,0,7);C.stroke();C.fillStyle=P.red;C.beginPath();C.arc(bx,by,3.5*z,0,7);C.fill();C.restore()};
-const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore();badge(k,x,y,z)};
+const shape=(k,x,y,z,fill)=>{C.save();C.translate(x-20*z,y-20*z);C.scale(z,z);const p=new Path2D(K[k].p);C.fillStyle=fill;C.strokeStyle=P.ink;C.lineWidth=3.5;C.fill(p);C.stroke(p);C.restore();badge(k,x,y,z);
+ // Its weight, printed on the drone: weak floors hold 3 in total and plates need 3, so it decides a lot.
+ C.save();C.font=`800 ${15*z}px Archivo,sans-serif`;C.textAlign="center";C.textBaseline="middle";C.fillStyle=P.ink;C.fillText(K[k].w,x,y+(k===2||k===4?4:1)*z);C.restore()};
 // Map lettering: labels in spaced capitals, measurements in italic.
 const text=(t,x,y,c=P.line,s=24,it=0)=>{const z=cv.clientWidth<480?1.45:1,ls="letterSpacing"in C;C.font=`${it?"italic 600":"700"} ${s*z}px Archivo,sans-serif`;if(ls)C.letterSpacing=it?"0px":`${2.5*z}px`;
  C.lineJoin="round";C.lineWidth=8;C.strokeStyle=c===P.ink?P.paper:P.bg;C.fillStyle=c;C.textAlign="center";C.textBaseline="middle";const u=it?t:t.toUpperCase();C.strokeText(u,x,y);C.fillText(u,x,y);if(ls)C.letterSpacing="0px"};
@@ -341,7 +385,9 @@ const overlay=()=>{const age=performance.now()-(run.stamp||0);
  if(run.stamp&&age<1600){const k=Math.min(1,age/250);stamp("COMMITTED",500,560,P.sun,60*(1.6-.6*k),-.12,Math.min(1,k*1.4)*(age>1100?1-(age-1100)/500:1))}
  const cap=run.focus!=null?`Reconstruction · ${K[run.list[run.focus].k].n} (${run.focus+1} of ${run.list.length})`:mode===1&&run.caption?run.caption:"";
  if(cap)text(cap,500,62,P.sun,24)};
-const draw=()=>{
+const draw=()=>{if(ed){drawEditor();return}
+ // In the LAN lobby nobody is in a room yet: just the paper and a pointer to the list.
+ if(NET&&!seat){C.drawImage(sheet,0,0);text(stale?"reload this page":"choose a room below",500,560,P.ref,30);return}
  C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,streetY,1000,1200-streetY);C.globalAlpha=1;refs();
  if(!run&&!remote())setup(0,[]);
  // Only the public shell and what drones have seen are drawn; the rest of the interior stays blank.
@@ -356,11 +402,13 @@ const draw=()=>{
  for(const p of pc)if(p.k===3){const g=pc.find(q=>q.i===p.b);if(g){C.save();C.strokeStyle=P.sun;C.globalAlpha=.75;C.lineWidth=3;C.lineCap="round";C.setLineDash([2,10]);
   C.beginPath();C.moveTo(p.x+p.w/2,p.y+p.h/2);C.lineTo(g.x+g.w/2,g.y+g.h/2);C.stroke();C.restore()}}
  for(const p of pc){const cx=p.x+p.w/2,cy=p.y+p.h/2;
-  if(p.k===2){if(p.up){hatch(p.x,p.y,p.w,p.h,P.soft,22);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text(tg(p)+"weak floor · holds "+p.a,cx,cy,L,26,1)}
+  if(p.k===2){if(p.up){hatch(p.x,p.y,p.w,p.h,P.soft,22);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text(tg(p)+"weak floor · holds "+p.a+" in total",cx,cy,L,24,1)}
    else{C.fillStyle=P.night;C.fillRect(p.x,p.y,p.w,p.h);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text("hole",cx,cy,P.paper,26)}}
   // A plate is an official seal on its square; pressed, the seal is inked in.
   if(p.k===3){C.strokeStyle=L;C.lineWidth=2;C.setLineDash([6,5]);C.strokeRect(p.x+2,p.y+2,p.w-4,p.h-4);C.setLineDash([]);seal(cx,cy,Math.min(p.w,p.h)/2-4,L,!p.up);
-   text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,p.y+p.h+18,L,18)}}
+   text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,p.y+p.h+18,L,18);
+   // Nothing weighs exactly 3, so spell out what does press it.
+   if(p.up)text("an anchor or breacher, or two light drones on it together",cx,p.y+p.h+40,L,14,1)}}
  const late=[];
  for(const whole of pc)for(const p of whole.k===1?parts(whole,mask(whole.i)).map(r=>({...whole,...r})):[whole]){const cx=p.x+p.w/2,cy=p.y+p.h/2,big=Math.max(p.w,p.h)>=90;
   if(p.k===1){
@@ -400,11 +448,11 @@ const draw=()=>{
  if(defending){const d=M().defence;C.save();C.setLineDash([8,8]);C.lineWidth=4;C.strokeStyle=P.sun;
   if(pick>=0&&d.traps[pick]){const[xx,xy]=xAt(d.traps[pick]);C.save();C.setLineDash([]);C.fillStyle=P.red;C.beginPath();C.arc(xx,xy,28,0,7);C.fill();cross(xx,xy,11,P.paper,6);C.restore();const b=trapBox(d.traps[pick]);C.strokeRect(b.x-10,b.y-10,b.w+20,b.h+20);if(d.traps[pick].px!=null)C.strokeRect(d.traps[pick].px-80,d.traps[pick].py-55,160,110)}
   // Keep-out zones around the entrances, while a sentry is being placed or moved.
-  const movingSentry=drag&&drag.mv!==undefined&&d.traps[drag.mv]&&d.traps[drag.mv].t==="sentry";
-  if(tool==="sentry"||movingSentry){C.save();C.beginPath();C.rect(0,0,1000,streetY);C.clip();C.setLineDash([]);
+  const movingSentry=drag&&drag.mv!==undefined&&d.traps[drag.mv]&&(d.traps[drag.mv].t==="sentry"||d.traps[drag.mv].t==="floor");
+  if(tool==="sentry"||tool==="floor"||movingSentry){C.save();C.beginPath();C.rect(0,0,1000,streetY);C.clip();C.setLineDash([]);
    for(const[x0,x1,ey]of LEVEL_ENTRY[S.level]||[]){C.beginPath();C.arc(x0,ey,ENTRY_GAP,Math.PI/2,Math.PI*1.5);C.lineTo(x1,ey-ENTRY_GAP);C.arc(x1,ey,ENTRY_GAP,-Math.PI/2,Math.PI/2);C.closePath();
     C.fillStyle=P.red;C.globalAlpha=.08;C.fill();C.globalAlpha=.5;C.strokeStyle=P.red;C.lineWidth=2;C.setLineDash([5,6]);C.stroke();C.setLineDash([]);C.globalAlpha=1}
-   C.restore();const g=(LEVEL_ENTRY[S.level]||[])[0];if(g)text("no sentries this close to an entrance",500,Math.max(...(LEVEL_ENTRY[S.level]||[]).map(e=>e[2]))-ENTRY_GAP-18,P.red,17,1)}
+   C.restore();const g=(LEVEL_ENTRY[S.level]||[])[0];if(g)text("no sentries or weak floors this close to an entrance",500,Math.max(...(LEVEL_ENTRY[S.level]||[]).map(e=>e[2]))-ENTRY_GAP-18,P.red,17,1)}
   if(drag&&drag.place&&tool!=="sentry"){const x=Math.min(drag.x0,drag.x1),y=Math.min(drag.y0,drag.y1),w=Math.abs(drag.x1-drag.x0),h=Math.abs(drag.y1-drag.y0);C.strokeRect(x,y,w,h);
    if(tool==="floor"&&w>=40&&h>=40){const c=floorCost(w,h);text(`costs ${c}`+(c>defBudget()-spent()?": too much":""),x+w/2,y-24,c>defBudget()-spent()?P.red:P.sun,20,1)}}
   const[cx0,cy0]=coreAt();C.setLineDash([3,7]);C.beginPath();C.arc(cx0,cy0,58,0,7);C.stroke();C.restore();
@@ -429,7 +477,9 @@ const draw=()=>{
  else{
   // Forecast: the yellow band is where each agent will actually go, so a blocked route shows where it stops.
   plan.forEach((p,i)=>{if(p.length<2)return;const sel=i===S.sel;C.save();C.lineJoin=C.lineCap="round";path(p);C.strokeStyle=P.sun;C.globalAlpha=sel?.55:.25;C.lineWidth=sel?20:10;C.stroke();C.restore();
-   if(plan.end&&plan.end[i]===6){const[x,y]=p[p.length-1];text("battery out",x,y-28,P.red,18)}
+   // How a forecast ends, if not at its last point: a flat battery, a fall through a weak floor, or a sentry.
+   if(i===0)for(const q of plan.press||[]){seal(q.x,q.y,30,P.sun,1);text(`pressed here (weight ${q.n})`,q.x,q.y-44,P.sun,18,1)}
+   const why={6:"battery out",2:`falls through: weighs ${K[l[i].k].w}`,3:"drained by a sentry"}[plan.end&&plan.end[i]];if(why){const[x,y]=p[p.length-1];text(why,x,y-28,P.red,18)}
    if(sel){const[x,y]=p[p.length-1];C.strokeStyle=P.sun;C.lineWidth=3;C.beginPath();C.arc(x,y,12,0,7);C.stroke();C.beginPath();C.moveTo(x-20,y);C.lineTo(x+20,y);C.moveTo(x,y-20);C.lineTo(x,y+20);C.stroke()}});
   const o=debrief?null:l[S.sel];if(!debrief){l.forEach((q,i)=>i!==S.sel&&route(q,0));if(o)route(o,1)}
   // The stroke being drawn right now.
@@ -486,30 +536,31 @@ const story=()=>{const m=M(),n=m.recon.length,pc=last?Object.fromEntries(last.pc
  if(m.phase==="revise")return`<h2>Round ${m.round}: your changes</h2><p>Only you see this. The last attack failed. Before round ${m.round} you may make up to ${CHANGES} changes: add, move or remove a trap. The core stays where it is.</p><p>The attacker keeps their map. Anything you change still shows on it as it was when they last saw it, until a drone looks again.</p><p>${canReach?"Some drone can still reach the core.":"<b>No drone can reach the core.</b> Undo a change so there is a way in."} When you commit, pass the device to the attacker.</p>`;
  if(m.phase==="defend")return`<h2>Defender</h2><p>Only you see this. Choose the room the heat core sits in and spend ${defBudget()} on traps. The building's walls stay as they are. The attacker will see only the outer walls and has to find everything else with drones. They get up to ${ROUNDS} rounds, with 3, 2, then 1 recon drones, and the map they build carries over; you win if the core holds all ${ROUNDS}.</p><p>${builtIn()} Anything you place is labelled TRAP.</p><p>${canReach?"Some drone can still reach the core, so this defence can be committed.":"<b>No drone can reach the core.</b> Move it, or remove a trap, so there is a way in."} When you commit, pass the device to the attacker.</p>`;
  // A new round after a failed attack: what happened, and what carries over.
- if(m.phase==="recon"&&!n&&m.round>1)return`<h2>Round ${m.round} of ${ROUNDS}</h2><p><b>Your last attack failed.</b> Your map carries over, including what the strike team saw, and the building is reset. The defender may have made up to ${CHANGES} changes since: traps you saw earlier are marked “last seen” and may have moved or gone. This round you have ${reconMax()} recon drone${reconMax()>1?"s":""}.</p><p><b>Get any strike drone to the heat core to win.</b></p>${last?`<h2>Last attack</h2><ol>${lines(last,pc)}</ol>`:""}`;
- if(m.phase==="recon"&&!n)return`<h2>Recon</h2><p><b>The defence is locked in. Attacker, it's your turn.</b></p><p><b>Get any strike drone to the heat core to win.</b> Anything marked TRAP was placed by the defender; other hazards came with the building.</p><p>Somewhere inside is the heat core. You only know the outer walls. You have ${reconMax()} recon drones: send them in one at a time, and the blueprint fills in with whatever their cameras see. Each camera looks where its drone is heading, and a drone that hovers at a point pans all the way round. The battery lasts 12 seconds, so choose where to look.</p><p>When recon is over, you commit one attack plan. It plays out with no further changes, so anything your recon missed can cost you the attack. If it fails, you get another round with one recon drone fewer, keeping your map: ${ROUNDS} rounds in all.</p>`;
+ if(m.phase==="recon"&&!n&&m.round>1)return`<h2>Round ${m.round} of ${ROUNDS}</h2><p><b>Your last attack failed.</b> Your map carries over, including what the strike team saw, and so does any damage: walls broken earlier stay broken, collapsed floors stay holes, pressed plates stay pressed. The defender may have made up to ${CHANGES} changes since${m.vs?" (the computer studies the routes you used)":""}: traps you saw earlier are marked “last seen” and may have moved or gone. This round you have ${reconMax()} recon drone${reconMax()>1?"s":""}.</p><p><b>Get any strike drone to the heat core to win.</b></p>${last?`<h2>Last attack</h2><ol>${lines(last,pc)}</ol>`:""}`;
+ if(m.phase==="recon"&&!n)return`<h2>Recon</h2><p><b>${m.vs?`The computer has built its defence.${m.vs==="challenge"?` This is the challenge for ${LV[S.level]}: the same defence for everyone. The clock starts when you first touch the plan. ${bestLine(bests()[LV[S.level]])}`:""}`:"The defence is locked in. Attacker, it's your turn."}</b></p><p><b>Get any strike drone to the heat core to win.</b> Anything marked TRAP was placed by the defender; other hazards came with the building.</p><p>Somewhere inside is the heat core. You only know the outer walls. You have ${reconMax()} recon drones: send them in one at a time, and the blueprint fills in with whatever their cameras see. Each camera looks where its drone is heading, and a drone that hovers at a point pans all the way round. The battery lasts 12 seconds, so choose where to look.</p><p>When recon is over, you commit one attack plan. It plays out with no further changes, so anything your recon missed can cost you the attack. If it fails, you get another round with one recon drone fewer, keeping your map: ${ROUNDS} rounds in all.</p>`;
  if(m.phase==="recon"||(m.phase==="attack"&&last)){
   const mapped=last?last.ev.filter(e=>e.e===1).length:0;
-  const head=m.phase==="recon"?`<h2>Round ${m.round} · recon drone ${n} of ${reconMax()}</h2>`:`<h2>Plan the attack</h2><p><b>Get any strike drone to the heat core to win.</b></p><p>Recon is over. This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}<h2>Last recon drone</h2>`;
+  const head=m.phase==="recon"?`<h2>Round ${m.round} · recon drone ${n} of ${reconMax()}</h2>`:`<h2>Plan the attack</h2><p><b>Get any strike drone to the heat core to win.</b> <b>Weight matters:</b> a weak floor holds 3 in total (every drone on it at once counts) and a plate needs 3. Each drone's weight is on its button and printed on it on the blueprint.</p><p>Recon is over. This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}<h2>Last recon drone</h2>`;
   return head+`<p>${mapped?`It mapped ${mapped} new feature${mapped>1?"s":""}.`:"It mapped nothing new."} ${m.phase==="recon"?`${reconMax()-n} recon drone${reconMax()-n===1?"":"s"} left. Plan the next route, or end recon and plan the attack.`:""}</p><ol>${lines(last,pc)}</ol>`}
- if(m.phase==="attack")return`<h2>Plan the attack</h2><p><b>Get any strike drone to the heat core to win.</b></p><p>This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}`;
+ if(m.phase==="attack")return`<h2>Plan the attack</h2><p><b>Get any strike drone to the heat core to win.</b> <b>Weight matters:</b> a weak floor holds 3 in total (every drone on it at once counts) and a plate needs 3. Each drone's weight is on its button and printed on it on the blueprint.</p><p>This plan is final: once you commit, it plays out with no further changes. The forecast only knows what your recon mapped.</p>${needRoutes()}`;
  // Debrief: what happened, and what recon never saw.
  const miss=last.pc.filter(p=>p.i<32&&(p.k===1?(scoutedSeg[p.i]||0)!==FULL:!scoutedSeg[p.i])),by={};for(const p of miss){const k=NAMES[p.k]||"feature";by[k]=(by[k]||0)+1}
  const list=Object.entries(by).map(([k,c])=>plural(c,k)).join(", ");
  const placed=last.pc.filter(p=>p.i>=LEVEL_N[S.level]&&p.k!==6);
- return`<h2>${last.won?`Core reached in round ${m.round}: the attack succeeded`:`The defence held for all ${ROUNDS} rounds`}</h2><p>${placed.length?`The defender placed ${tally(placed)} (marked TRAP).`:"The defender placed no traps."} ${miss.length?`Your recon never fully saw ${list}. What it missed is outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
+ const sc=m.score&&m.vs==="challenge"?`<p><b>Challenge: ${plural(m.score.drones,"drone")} launched, core at ${(m.score.ticks/60).toFixed(1)} s, ${fmt(m.score.real)} real time.</b> ${m.score.nd?"New best by drones. ":""}${m.score.nr?"New fastest time. ":""}${bestLine(bests()[LV[S.level]])}</p>`:"";
+ return sc+`<h2>${last.won?`Core reached in round ${m.round}: the attack succeeded`:`The defence held for all ${ROUNDS} rounds`}</h2><p>${placed.length?`The defender placed ${tally(placed)} (marked TRAP).`:"The defender placed no traps."} ${miss.length?`Your recon never fully saw ${list}. What it missed is outlined in red on the blueprint.`:"Your recon had mapped everything."}</p><ol>${lines(last,pc)}</ol>`};
 
-const ui=()=>{if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
+const ui=()=>{if(ed){uiEditor();return}$("vs").hidden=NET;$("vs").innerHTML=Object.entries(VS).map(([k,n])=>`<option value="${k}">${n}</option>`).join("");$("vs").value=M()?.vs||"";$("vs").disabled=!!run;clockTick();$("design").hidden=NET;$("design").disabled=!!run;$("leave").hidden=!(NET&&seat);if(NET){if(!seat){uiLobby();return}if(waiting()){uiWait();return}}if(editing()){uiDefend();return}$("mineh").textContent="Your drones";const m=M(),l=mine(),used=l.reduce((a,o)=>a+K[o.k].c,0),busy=!!run||m.phase==="done",recon=m.phase==="recon";S.sel=Math.max(0,Math.min(S.sel,l.length-1));
  $("budget").textContent=(m.phase==="done"?"":`Round ${m.round} of ${ROUNDS} · `)+(recon?`Recon: drone ${m.recon.length+1} of ${reconMax()}`:m.phase==="attack"?`Strike team: ${100-used} of 100 left`:"Debrief");
  $("add").style.display=m.phase==="attack"?"":"none";
  // Before buying: each strike drone's numbers and what they mean, worked out from the simulation's rules.
  $("stats").style.display=m.phase==="attack"?"":"none";
- const card=(k)=>`<li><b>${k.n}</b> · ${k.c}<p>Weight ${k.w} · speed ${k.v*6}/s · sensor ${k.s} · lasts ${(k.e/600).toFixed(1)} s under sentry fire</p><p>${abilities(k)}</p></li>`;
+ const card=(k)=>`<li><b>${k.n}</b> · ${k.c} · <b>weighs ${k.w}</b><p>Speed ${k.v*6}/s · sensor ${k.s} · lasts ${(k.e/600).toFixed(1)} s under sentry fire</p><p>${abilities(k)}</p></li>`;
  $("stats").innerHTML=m.phase==="attack"?`<p class="win">Get any strike drone to the heat core to win.</p><h2>Strike drones: can capture the core</h2><ul>${K.filter((k,i)=>i!==RK&&!k.support).map(card).join("")}</ul><h2 style="margin-top:14px">Support drones: can't capture the core</h2><ul>${K.filter(k=>k.support).map(card).join("")}</ul>`:"";
- const btn=(k,i)=>`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c}</span>${k.support?"":'<span class="tag">captures</span>'}</button>`;
+ const btn=(k,i)=>`<button data-add="${i}" ${busy||used+k.c>100||l.length>5?"disabled":""}>${icon(i)}<span>${k.n}</span><span>${k.c} · <b>weighs ${k.w}</b></span>${k.support?"":'<span class="tag">captures</span>'}</button>`;
  $("add").innerHTML=`<div class="grp strike"><h3>Strike drones: can capture the heat core</h3>${K.map((k,i)=>i===RK||k.support?"":btn(k,i)).join("")}</div>`
   +`<div class="grp support"><h3>Support drones: help, but can't capture</h3>${K.map((k,i)=>k.support?btn(k,i):"").join("")}</div>`;
- $("mine").innerHTML=l.map((o,i)=>{const cap=capturer(o.k);return`<button class="chip ${o.k===RK?"":cap?"cap":"helper"}" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n}${o.k===RK?"":` <span class="mark">${cap?"captures":"support"}</span>`}</button>`}).join("")||"Add drones to the strike team.";
+ $("mine").innerHTML=l.map((o,i)=>{const cap=capturer(o.k);return`<button class="chip ${o.k===RK?"":cap?"cap":"helper"}" data-sel="${i}" aria-pressed="${i===S.sel}">${icon(o.k)}${K[o.k].n} · ${K[o.k].w}${o.k===RK?"":` <span class="mark">${cap?"captures":"support"}</span>`}</button>`}).join("")||"Add drones to the strike team.";
  const o=l[S.sel];
  $("edit").innerHTML=o&&m.phase!=="done"?`<p>${K[o.k].d}</p>`+CTL.filter(c=>!recon||c[0]==="x").map(([k,n,a,b,s,f])=>`<div class="ctl"><label for="r-${k}">${n}</label><button data-d="${k},-1" aria-label="${n} down" ${busy?"disabled":""}>−</button><input type="range" id="r-${k}" data-k="${k}" min="${a}" max="${b}" step="${s}" value="${o[k]}" ${busy?"disabled":""}><button data-d="${k},1" aria-label="${n} up" ${busy?"disabled":""}>+</button><output id="o-${k}">${f(o[k])}</output></div>`).join("")+`<div class="rule"><span>If blocked</span>${["Stop","Skip to next point"].map((n,r)=>`<button data-rule="${r}" aria-pressed="${o.r===r}" ${busy?"disabled":""}>${n}</button>`).join("")}</div>`
   +`<p class="hint">Route: ${o.route.length} of ${MAXWP} points. Draw in open space to extend it. Drag any point to move it; drop it onto the point next to it to remove it (it turns red first). Tap a point to change its wait.</p>`
@@ -535,14 +586,24 @@ const uiDefend=()=>{const df=M().defence,left=defBudget()-spent(),t=df.traps[pic
 const bare=(go)=>{for(const id of["add","stats","mine","edit"])$(id).innerHTML="";$("budget").textContent="";$("mineh").textContent="";$("stats").style.display="none";
  $("go").textContent=go;$("go").disabled=true;$("reset").style.display="none";$("level").disabled=true};
 const addrs=()=>(netInfo.addrs||[]).map(a=>`<code>${a}</code>`).join(" or ");
-const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}bare("Choose a side");const t=netInfo.taken||[false,false];
- $("out").innerHTML=`<h2>LAN match</h2><p>Which side are you playing? The other player opens ${addrs()} on the same network and takes the other side.</p>
- <div class="row"><button data-seat="defender" ${t[0]?"disabled":""}>Defender${t[0]?" (taken)":""}</button><button data-seat="attacker" ${t[1]?"disabled":""}>Attacker${t[1]?" (taken)":""}</button></div>`};
-const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: they open ${addrs()}.</b>`:"";
+// The link that opens straight into a room: the host's first address plus ?room=CODE.
+const invite=id=>`${(netInfo.addrs||[location.origin+"/"])[0]}?room=${id}`;
+const stage=r=>r.phase==="defend"?"defender setting up":r.phase==="done"?"finished":r.phase==="revise"?`round ${r.round}: defender's changes`:`round ${r.round}: ${r.phase}`;
+// The LAN lobby: every room on this host, with a side to take in each, and a way to start a new one.
+const uiLobby=()=>{if(stale){bare("Reload");$("out").innerHTML=`<h2>This page is out of date</h2><p>The host is running a different version of the game. <b>Reload this page</b> to get the version it's serving.</p>`;return}
+ bare("Choose a room");const rooms=[...(netInfo.rooms||[])].sort((a,b)=>(b.id===invited||b.id===created)-(a.id===invited||a.id===created));
+ const item=r=>{const mine=r.id===invited||r.id===created,t=r.taken;return`<li class="${mine?"me":""}"><b>${r.name.replace(/</g,"&lt;")}</b><span class="meta">${LV[r.level]} · ${stage(r)} · code ${r.id}${mine?(r.id===created?" · your new room":" · you were invited"):""}</span>
+  <div class="row"><button data-join="${r.id}" data-seat="defender" ${t[0]?"disabled":""}>${t[0]?"Defender taken":"Defend"}</button><button data-join="${r.id}" data-seat="attacker" ${t[1]?"disabled":""}>${t[1]?"Attacker taken":"Attack"}</button></div>
+  ${mine?`<span class="meta invite">Invite link: <code>${invite(r.id)}</code></span>`:""}</li>`};
+ $("out").innerHTML=`<h2>Lobby</h2><p>Take a side in a room, or start a new one and send the other player its invite link. Others on this network open ${addrs()}.</p>
+ ${invited&&!rooms.some(r=>r.id===invited)?`<p><b>The room you were invited to (${invited.replace(/</g,"&lt;")}) isn't here any more.</b></p>`:""}
+ ${rooms.length?`<ul class="rooms">${rooms.map(item).join("")}</ul>`:"<p>No rooms yet.</p>"}
+ <div class="newroom"><input id="roomname" maxlength="24" placeholder="Room name (optional)" aria-label="Room name"><button id="create">Create room</button></div>`};
+const uiWait=()=>{bare("Waiting…"); const off=netInfo.online&&!netInfo.online[seat==="attacker"?0:1]?` <b>The ${seat==="attacker"?"defender":"attacker"} isn't connected yet: send them <code>${invite(room)}</code>.</b>`:"";
  $("out").innerHTML=seat==="attacker"?M().phase==="revise"?`<h2>Waiting for the defender</h2><p>Your attack failed. Before round ${M().round} the defender may make up to ${CHANGES} changes. Your map carries over; traps you saw earlier will be marked “last seen”.${off}</p>`:`<h2>Waiting for the defender</h2><p>The defender is setting up ${LV[S.level]}. When they commit, you'll see only its outer walls and send in your recon drones.${off}</p>`
   :`<h2>Your defence is locked in</h2><p>${M().phase==="recon"?`Round ${M().round} of ${ROUNDS}: the attacker is on recon, ${netInfo.reconUsed||0} of ${reconMax()} drones used.`:"Recon is over: the attacker is planning the attack."} You'll watch the attack live when they commit.${off}</p>`};
 // Only the defender rebuilds the whole building; a LAN attacker never holds it.
-const all=()=>{if(editing()&&!remote())refreshLevel();predict();ui();draw();save()};
+const all=()=>{if(!NET&&!ed&&aiTurn()){bare("The computer is thinking…");draw();return}if(editing()&&!remote())refreshLevel();predict();ui();draw();save()};
 // Change settings of the selected object, keeping the sliders in step.
 const put=vals=>{const o=mine()[S.sel];for(const[k,v]of Object.entries(vals)){const c=CTL.find(q=>q[0]===k);o[k]=Math.max(c[2],Math.min(c[3],Math.round(v)));const r=$("r-"+k);if(r){r.value=o[k];$("o-"+k).textContent=c[5](o[k])}}predict();draw()};
 const set=(k,v)=>{put({[k]:v});save()};
@@ -566,7 +627,7 @@ const spare=()=>{const m=M();
 // True when the press should only remind; then it says how much is left.
 const remind=()=>{const sp=spare();if(!sp||armed===planSig()){armed="";return false}armed=planSig();
  note(`You still have ${sp.left} of ${sp.of} to spend, enough for another ${sp.what}. Add one, or press "Commit anyway".`);ui();return true};
-const grab=([x,y])=>{if(run||!S||M().phase==="done"||(NET&&(!seat||waiting()||awaiting)))return null;if(editing())return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
+const grab=([x,y])=>{if(ed)return edGrab([x,y]);if(S&&M().vs==="challenge"&&!M().t0&&!run&&M().phase==="recon")M().t0=Date.now();if(run||!S||M().phase==="done"||(NET&&(!seat||waiting()||awaiting)))return null;if(editing())return grabDefence([x,y]);const l=mine(),o=l[S.sel],reach=reachOf();
  if(o){if(near(clockAt(o),[x,y],reach))return{clock:1,i:S.sel,y0:y,t0:o.t};
   // Any point, the last one included, can be dragged; drawing anywhere else extends the route.
   for(let j=o.route.length-1;j>=0;j--)if(near(o.route[j],[x,y],reach*.8))return{wp:j,i:S.sel,x0:x,y0:y,moved:0,del:0}}
@@ -600,12 +661,17 @@ const dropEdit=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"H
  const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=defBudget()-spent();
  const placed=n=>{pick=df.traps.length-1;note(`${n} placed: ${defBudget()-spent()} left. Drag it to move it; tap its red × to remove it.`)};
  if(d.remove!==undefined)removeTrap(d.remove);
- else if(d.plate){const t=df.traps[pendingDoor];if(t){t.px=cx(d.x0);t.py=cy(Math.min(d.y0,streetY-50));note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}
+ else if(d.plate){const t=df.traps[pendingDoor],px=cx(d.x0),py=cy(Math.min(d.y0,streetY-50));
+  if(t&&onFloor({x:px-70,y:py-45,w:140,h:90}))note("A plate can't go on a weak floor: the drone pressing it would always fall. Tap somewhere else.");
+  else{if(t){t.px=px;t.py=py;note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}}
  else if(d.mv!==undefined){const t=df.traps[d.mv],n=TRAPS[t.t].n;
   if(!d.moved){pick=d.mv;note(`${n} selected. Drag it to move it; tap its red × to remove it.`)}
   // Dragged off the building onto the street: take it out.
   else if((d.y1??0)>=streetY){removeTrap(d.mv)}
   // A sentry dragged into an entrance's keep-out zone goes back where it was.
+  else if(d.part==="plate"&&onFloor(plateBox(t))){Object.assign(t,{px:d.o.px,py:d.o.py});pick=d.mv;note("A plate can't go on a weak floor. It's back where it was.")}
+  else if(t.t==="floor"&&onPlate(t)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note("A weak floor can't go under a plate. It's back where it was.")}
+  else if(t.t==="floor"&&d.part!=="plate"&&rectNearEntrance(t.x,t.y,t.w,t.h)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note(`Too close to an entrance: a weak floor must be at least ${ENTRY_GAP} from every way in. It's back where it was.`)}
   else if(t.t==="sentry"&&nearEntrance(t.x,t.y)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note(`Too close to an entrance: a sentry must be at least ${ENTRY_GAP} from every way in. It's back where it was.`)}
   else{pick=d.mv;note(d.part==="plate"?"Plate moved.":`${n} moved.`)}}
  else if(d.place){
@@ -617,7 +683,7 @@ const dropEdit=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"H
    else if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});placed("Sentry")}
    else if(tool==="sentry")note("Tap to place a sentry.");
    else if(tool==="floor"&&!short){const r={x:cx(Math.min(d.x0,x)),y:cy(Math.min(d.y0,y)),w:Math.round(Math.abs(x-d.x0)),h:Math.round(Math.abs(y-d.y0))};
-    if(r.w<40||r.h<40)note("Drag a bigger area for the weak floor.");else if(floorCost(r.w,r.h)>left)note(`That weak floor would cost ${floorCost(r.w,r.h)}, but only ${left} is left. Draw a smaller one.`);else{df.traps.push({t:"floor",...r});placed(`Weak floor (${floorCost(r.w,r.h)})`)}}
+    if(r.w<40||r.h<40)note("Drag a bigger area for the weak floor.");else if(onPlate(r))note("A weak floor can't go under a plate: the drone pressing it would always fall.");else if(rectNearEntrance(r.x,r.y,r.w,r.h))note(`Too close to an entrance: a weak floor must be at least ${ENTRY_GAP} from every way in.`);else if(floorCost(r.w,r.h)>left)note(`That weak floor would cost ${floorCost(r.w,r.h)}, but only ${left} is left. Draw a smaller one.`);else{df.traps.push({t:"floor",...r});placed(`Weak floor (${floorCost(r.w,r.h)})`)}}
    else if(short)note(tool==="floor"?"Drag to draw the weak floor.":"Drag across a doorway to place the door.");
    // A door lies along the drag's longer direction, 24 thick, so it can close a doorway.
    else if(tool==="door"&&!short){const L=Math.min(240,Math.round(Math.max(Math.abs(x-d.x0),Math.abs(y-d.y0))));if(L>=40){
@@ -632,7 +698,7 @@ const rdp=(p,e)=>{if(p.length<3)return p;const a=p[0],b=p[p.length-1],dx=b[0]-a[
 const simplify=(p,max)=>{if(max<2)return[p[p.length-1]];let e=14,r=rdp(p,e);while(r.length>max){e*=1.5;r=rdp(p,e)}return r};
 const length=p=>p.reduce((a,q,i)=>i?a+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
 // The clock works like a knob: drag up to wait longer, down to wait less (full range over 600 chart units).
-const move=e=>{const[x,y]=at(e),o=mine()[S.sel];if(editing()){moveDefence(x,y);return}
+const move=e=>{const[x,y]=at(e);if(ed){edMove(x,y);return}const o=mine()[S.sel];if(editing()){moveDefence(x,y);return}
  if(drag.clock)put({t:drag.t0+(drag.y0-y)/3});
  else if(drag.pad)put({x:x+drag.dx});
  else if(drag.wp!==undefined){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<12)return;drag.moved=1;o.route[drag.wp]=[cx(x),cy(y),o.route[drag.wp][2]];drag.del=onNeighbour(o,drag.wp);predict();draw()}
@@ -640,12 +706,12 @@ const move=e=>{const[x,y]=at(e),o=mine()[S.sel];if(editing()){moveDefence(x,y);r
   // Drawing back over the stroke still being drawn trims it to there.
   const cut=drag.pts.findIndex((q,i)=>i<drag.pts.length-6&&Math.hypot(x-q[0],y-q[1])<10);if(cut>=0){drag.pts.length=cut+1;draw();return}
   const q=drag.pts[drag.pts.length-1];if(Math.hypot(x-q[0],y-q[1])>6){drag.pts.push([x,y]);draw()}}};
-cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
+cv.addEventListener("pointerdown",e=>{const g=grab(at(e));if(!g)return;e.preventDefault();drag=g;if(ed){edDrag=g;cv.setPointerCapture(e.pointerId);return}cv.setPointerCapture(e.pointerId);cv.style.cursor=g.clock?"ns-resize":g.draw?"crosshair":"grabbing";if(S.sel!==g.i){S.sel=g.i;ui();draw()}});
 cv.addEventListener("pointermove",e=>{if(drag)move(e);else{const g=grab(at(e));cv.style.cursor=!g?"":g.clock?"ns-resize":g.draw?"crosshair":"grab"}});
 const tapWait=w=>{w[2]=WAITS[(WAITS.indexOf(w[2])+1)%WAITS.length]};
 // Is point j sitting on the point before or after it (or on the drone, for the first point)? Then releasing deletes it.
 const onNeighbour=(o,j)=>{const w=o.route[j],nb=[j>0?o.route[j-1]:[o.x,BASE],o.route[j+1]].filter(Boolean);return nb.some(n=>Math.hypot(n[0]-w[0],n[1]-w[1])<reachOf()*.6)};
-const drop=()=>{if(!drag)return;const d=drag,o=mine()[S.sel];drag=null;cv.style.cursor="";if(editing()){dropDefence(d);return}
+const drop=()=>{if(!drag)return;const d=drag;drag=null;cv.style.cursor="";if(ed){edDrag=null;edDrop(d);return}const o=mine()[S.sel];if(editing()){dropDefence(d);return}
  const j=d.wp;
  if(j!==undefined&&!d.moved){tapWait(o.route[j]);const w=o.route[j][2];note(w?`Point ${j+1} now waits ${secs(w)}.`:`Point ${j+1} no longer waits.`)}
  // A point dropped onto a neighbour (or onto the drone, for the first point) is deleted.
@@ -683,12 +749,12 @@ const playAttack=()=>{const m=M();recall(true);startRun(m.past[m.past.length-1].
 const over=d=>{const r=run;run=null;flash={};
  // A recon flight from the server: take its result as the new map.
  if(r.remote){awaiting=false;netKnown=r.msg.known;M().scout.route=[];recall();S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"});return}
- finish(r,d);S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"})};
+ finish(r,d);setup(0,[]);levelPieces=pieces(0);S.sel=0;all();if(innerWidth<820)$("out").scrollIntoView({block:"start"})};
 let prev=0,acc=0;
 const frame=t=>{if(!run)return;acc+=Math.min(60,t-prev)*.06*fast*pace();prev=t;const n=Math.floor(acc);acc-=n;run.n=n;const d=n?advance(run,n):0;
  if(d&1&&run.focus!=null&&run.focus<run.list.length-1){nextPass();draw();requestAnimationFrame(frame)}else if(d&1)over(d);else{draw();requestAnimationFrame(frame)}};
 
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!S)return;const d=b.dataset;if(ed&&edClick(b,d))return;if(ed)return;
  if(d.tool){tool=d.tool;if(pendingDoor>=0){M().defence.traps.splice(pendingDoor,1);pendingDoor=-1}pick=-1;all()}
  else if(d.pick){pick=+d.pick;ui();draw()}
  else if(b.id==="rmtrap"){const before=JSON.stringify(M().defence.traps);removeTrap(pick);if(M().phase==="revise"&&changes()>CHANGES){M().defence.traps=JSON.parse(before);note("You've used both changes for this round.")}all()}
@@ -701,11 +767,13 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
  else if(b.id==="rm"){mine().splice(S.sel,1);all()}
  else if(b.id==="mode"){mode=(mode+1)%3;b.textContent=MODES[mode];try{localStorage.setItem("pul-mode",mode)}catch{}}
  else if(b.id==="fast"){fast=fast===1?3:1;b.textContent=`Speed ${fast}×`;b.setAttribute("aria-pressed",fast>1)}
- else if(d.seat){seat=d.seat;try{sessionStorage.setItem("pul-seat",seat)}catch{}wsSend({t:"join",seat,token:token()});ui()}
+ else if(d.join){if(d.join!==room){S=start();netKnown=null;recall()}seat=d.seat;room=d.join;try{sessionStorage.setItem("pul-seat",seat);sessionStorage.setItem("pul-room",room)}catch{}wsSend({t:"join",room,seat,token:token()});ui()}
+ else if(b.id==="create"){wsSend({t:"create",name:$("roomname").value})}
+ else if(b.id==="leave"){wsSend({t:"leave"});seat=null;room=null;try{sessionStorage.removeItem("pul-seat");sessionStorage.removeItem("pul-room")}catch{}S=start();netKnown=null;run=null;recall();all()}
  else if(b.id==="reset"){if(NET){wsSend({t:"endRecon"});return}M().phase="attack";S.sel=0;all()}
  else if(b.id==="go"){if(run){over(advance(run,9999));return}
   if(NET){netGo();return}
-  if(M().phase==="done"){S.m[S.level]=fresh();S.sel=0;pick=pendingDoor=-1;recall();all();return}
+  if(M().phase==="done"){S.m[S.level]=newMatch(M().vs);S.sel=0;pick=pendingDoor=-1;recall();all();return}
   // Committing the defence hands the match to the attacker.
   if((M().phase==="defend"||M().phase==="attack")&&remind())return;
   // Committing clears the status line, so nothing the defender did is left showing for the attacker.
@@ -714,16 +782,17 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
   // Record the run before it plays: reloading mid-run can't undo it, because the record replays.
   const m=M();let list;
   const round=m.round;
-  if(m.phase==="recon"){const o=JSON.parse(JSON.stringify(m.scout));m.recon.push(o);m.scout.route=[];if(m.recon.length>=reconMax())m.phase="attack";list=[o];save();startRun(list,0,round);return}
+  if(m.phase==="recon"){if(!m.t0)m.t0=Date.now();const o=JSON.parse(JSON.stringify(m.scout));m.recon.push(o);m.scout.route=[];if(m.recon.length>=reconMax())m.phase="attack";list=[o];save();startRun(list,0,round);return}
   // The attack: record the round, then either the match is over (core reached, or the last round) or the next round starts.
-  scouted=known;scoutedSeg=seg.slice();list=JSON.parse(JSON.stringify(m.strike));const won=wins(list);
+  scouted=known;scoutedSeg=seg.slice();list=JSON.parse(JSON.stringify(m.strike));const won=wins(list),ticks=E.tick(1);if(!m.t0)m.t0=Date.now();
   m.past.push({recon:m.recon,strike:list,won,defence:JSON.parse(JSON.stringify(m.defence))});
-  if(won||m.round>=ROUNDS)m.phase="done";else{m.round++;m.recon=[];m.phase="revise";m.roundStart=JSON.parse(JSON.stringify(m.defence.traps))}
+  if(won&&m.vs==="challenge")record(m,ticks);if(won||m.round>=ROUNDS)m.phase="done";else{m.round++;m.recon=[];m.phase="revise";m.roundStart=JSON.parse(JSON.stringify(m.defence.traps))}
   save();startRun(list,1,round)}});
 document.addEventListener("input",e=>{const k=e.target.dataset.k;if(k)set(k,+e.target.value)});
-$("level").innerHTML=LV.map((n,i)=>`<option value="${i}">${n}</option>`).join("");
-$("level").addEventListener("change",e=>{if(NET){wsSend({t:"level",level:+e.target.value});return}S.level=+e.target.value;S.sel=0;pick=pendingDoor=-1;recall();all()});
-const ok=s=>s&&Array.isArray(s.m)&&s.m.length===LV.length;
+
+$("vs").addEventListener("change",e=>{if(NET)return;S.vs=e.target.value;S.m[S.level]=newMatch(S.vs);S.sel=0;pick=pendingDoor=-1;note("");recall();all()});
+$("level").addEventListener("change",e=>{if(NET){wsSend({t:"level",level:+e.target.value});return}S.level=+e.target.value;S.sel=0;pick=pendingDoor=-1;if((M().vs||"")!==(S.vs||"")&&!M().past.length&&!M().recon.length)S.m[S.level]=newMatch(S.vs);recall();all()});
+const ok=s=>s&&Array.isArray(s.m)&&s.m.length>=BUILTIN;
 // --- LAN: talking to the server ---
 const wsSend=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
 const token=()=>{try{let t=sessionStorage.getItem("pul-token");if(!t){t=Math.random().toString(36).slice(2);sessionStorage.setItem("pul-token",t)}return t}catch{return"anon"}};
@@ -737,18 +806,20 @@ const netGo=()=>{const m=M();
  else if(m.phase==="recon"){awaiting=true;wsSend({t:"recon",drone:m.scout});ui()}
  else if(m.phase==="attack")wsSend({t:"attack",strike:m.strike})};
 const onMsg=msg=>{
- if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(msg.t==="lobby"){netInfo={...netInfo,...msg};if(msg.protocol!==PROTOCOL||(msg.build&&msg.build!==BUILD)){stale=true;seat=null;ui();return}if(!seat)ui();return}
+ if(msg.t==="created"){created=msg.room;if(!seat)ui();return}
  if(stale)return;
- if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")){seat=null;try{sessionStorage.removeItem("pul-seat")}catch{}}ui();return}
+ if(msg.t==="error"){note(msg.text);awaiting=false;if(msg.text.includes("taken")||msg.text.includes("room is gone")){seat=null;room=null;try{sessionStorage.removeItem("pul-seat");sessionStorage.removeItem("pul-room")}catch{}}ui();return}
  if(msg.t==="mine"){M().defence=msg.defence;return}
  if(msg.t==="known"){netKnown=msg;if(!run&&remote()){recall();all()}return}
  if(msg.t==="run"){const L=msg.run.list;run={remote:1,live:1,msg,list:L,round:msg.run.round,stamp:L.some(o=>o.k!==RK)?performance.now():0,path:L.map(()=>[]),e:L.map(()=>0),n:0,frames:msg.frames,fi:0,tick:0,objs:[],parts:levelPieces,k:known,jam:{}};prepare(run,msg.run.ev.map(e=>({t:e[0],e:e[1],o:e[2],p:e[3],n:e[4]})));
   prev=performance.now();acc=0;ui();if(innerWidth<820)scrollTo({top:0});requestAnimationFrame(frame);return}
  // Between rounds the defender, who knows everything, plays the failed attack out locally.
- if(msg.t==="strike"){startRun(msg.list,1,msg.round);return}
+ if(msg.t==="strike"){damage=msg.damage||{};startRun(msg.list,1,msg.round);return}
+ if(msg.t==="damage"){damage=msg.damage||{};if(!run)all();return}
  if(msg.t==="reveal"){S.level=msg.level;$("level").value=S.level;S.m[S.level]={...fresh(),phase:"done",defence:msg.defence,round:msg.round||1,past:msg.past||[{recon:msg.recon||[],strike:msg.strike,won:false,defence:msg.defence}],recon:[],strike:msg.strike};netKnown=null;
   if(msg.played){recall();all()}else playAttack();return}
- if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;
+ if(msg.t==="state"){netInfo={...netInfo,...msg};seat=msg.seat;room=msg.room;
   if(S.level!==msg.level){S.level=msg.level;$("level").value=S.level}
   const m=M(),was=m.phase;
   // A new match: everyone starts again from a fresh plan.
@@ -759,21 +830,318 @@ const onMsg=msg=>{
   if(!run){recall();all()}else ui()}};
 const connect=()=>{ws=new WebSocket(`${location.protocol==="https:"?"wss":"ws"}://${location.host}/ws`);
  ws.onmessage=e=>onMsg(JSON.parse(e.data));
- ws.onopen=()=>{if(stale)return;let s=null;try{s=sessionStorage.getItem("pul-seat")}catch{}if(s){seat=s;wsSend({t:"join",seat:s,token:token()})}};
+ // Back after a reload or a drop: take the same seat in the same room.
+ ws.onopen=()=>{if(stale)return;let s=null,r=null;try{s=sessionStorage.getItem("pul-seat");r=sessionStorage.getItem("pul-room")}catch{}if(s&&r){seat=s;room=r;wsSend({t:"join",room:r,seat:s,token:token()})}};
  ws.onclose=()=>{note("Lost the connection to the host. Reconnecting…");setTimeout(connect,1500)}};
+// Measure building l: how many pieces it uses, where its core starts, what its own hazards are worth, its entrances.
+const measure=l=>{loadWorld(0,0xffffffff,l);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
+  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0);
+  // The street-side wall is the public shell below the middle; its solid stretches leave the entrances between them.
+  const pub=E.known(0)>>>0,wall=ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600&&p.up&&!p.a).sort((a,b)=>a.x-b.x),ey=Math.max(...ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y));
+  LEVEL_ENTRY[l]=[];let at=0;for(const p of wall){if(p.x>at+1)LEVEL_ENTRY[l].push([at,p.x,ey]);at=Math.max(at,p.x+p.w)}if(at<999)LEVEL_ENTRY[l].push([at,1000,ey])};
+// After designed buildings change: rebuild the building list, measure them, and give each a match slot.
+const registerCustoms=()=>{LV=[...BUILTIN_LV,...customs.map(c=>c.name)];ROOMS=[...BUILTIN_ROOMS,...customs.map(c=>c.rooms||[])];
+ for(let l=BUILTIN;l<LV.length;l++)measure(l);LEVEL_N.length=LEVEL_CORE.length=LEVEL_VALUE.length=LEVEL_ENTRY.length=LV.length;
+ while(S.m.length<LV.length)S.m.push(fresh());S.m.length=LV.length;if(S.level>=LV.length)S.level=0;levelOptions()};
+// The building menu. Designed buildings live in this browser only, so LAN play offers the built-in ones.
+const levelOptions=()=>{$("level").innerHTML=LV.map((n,i)=>NET&&i>=BUILTIN?"":`<option value="${i}">${n.replace(/</g,"&lt;")}${i>=BUILTIN?" (yours)":""}</option>`).join("");if(S)$("level").value=S.level};
+// --- Level editor: design a whole building: entrances in the street-side wall, walls, drywall, fixtures, room
+// names and where the core starts. Every edit is checked with a drone-sized flood fill from the street, and an edit
+// that would seal off any part of the building, or the core, is refused. The defender's turn stays traps only.
+let ed=null,edDrag=null;
+const SHELL=1100,EDMAX=24,SEALED=30,ER=14;
+const snap=v=>Math.round(v/10)*10,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const blankDesign=()=>({name:"",core:[500,220],doors:[{x:450,w:100,g:0}],walls:[],rooms:[]});
+// A design becomes simulation pieces: the core, the public shell (top, sides, and the street-side wall around its
+// entrances, windows being breakable glass), then the interior.
+const compile=d=>{const ps=[[6,d.core[0],d.core[1],0,0,110,0,1],[1,0,0,1000,20,0,0,1],[1,0,20,20,SHELL-20,0,0,1],[1,980,20,20,SHELL-20,0,0,1]];
+ let at=0;for(const e of[...d.doors].sort((a,b)=>a.x-b.x)){if(e.x>at)ps.push([1,at,SHELL,e.x-at,20,0,0,1]);if(e.g)ps.push([1,e.x,SHELL,e.w,20,14,0,1]);at=e.x+e.w}
+ if(at<1000)ps.push([1,at,SHELL,1000-at,20,0,0,1]);
+ const pub=(2**ps.length-2)>>>0;
+ for(const w of d.walls)ps.push([1,w.x,w.y,w.w,w.h,w.a||0,0,1]);
+ return{pieces:ps,pub}};
+// Where a drone fits, on a 10-unit grid: free of unbreakable walls by its radius. Breakable walls and glass count
+// as open, since a breacher gets through them (the same rule the defender's check uses).
+const GX=97,GY=117,gx=i=>20+i*10,gy=j=>20+j*10;
+const survey=d=>{const{pieces:ps}=compile(d),block=new Uint8Array(GX*GY);
+ for(const[k,px,py,w,h,a]of ps){if(k!==1||a)continue;
+  for(let j=Math.max(0,Math.floor((py-ER-20)/10));j<=Math.min(GY-1,Math.ceil((py+h+ER-20)/10));j++)for(let i=Math.max(0,Math.floor((px-ER-20)/10));i<=Math.min(GX-1,Math.ceil((px+w+ER-20)/10));i++){
+   const x=gx(i),y=gy(j),nx=clamp(x,px,px+w),ny=clamp(y,py,py+h);if((x-nx)**2+(y-ny)**2<ER*ER)block[j*GX+i]=1}}
+ const reach=new Uint8Array(GX*GY),q=[];for(let i=0;i<GX;i++){const c=(GY-1)*GX+i;if(!block[c]){reach[c]=1;q.push(c)}}
+ const fill=(seen,q)=>{while(q.length){const c=q.pop(),i=c%GX,j=(c-i)/GX;for(const n of[i>0?c-1:-1,i<GX-1?c+1:-1,j>0?c-GX:-1,j<GY-1?c+GX:-1])if(n>=0&&!block[n]&&!seen[n]){seen[n]=1;q.push(n)}}};
+ fill(reach,q);
+ // Sealed: a pocket of free floor inside the building that no drone reaches (slivers under 30 cells don't count).
+ const seen=reach.slice(),sealed=[];
+ for(let c=0;c<GX*GY;c++){if(block[c]||seen[c]||gy((c-c%GX)/GX)>=SHELL)continue;const part=[c];seen[c]=1;const st=[c];
+  while(st.length){const a=st.pop(),i=a%GX,j=(a-i)/GX;for(const n of[i>0?a-1:-1,i<GX-1?a+1:-1,j>0?a-GX:-1,j<GY-1?a+GX:-1])if(n>=0&&!block[n]&&!seen[n]){seen[n]=1;st.push(n);part.push(n)}}
+  if(part.length>=SEALED)sealed.push(...part)}
+ const[cx0,cy0]=d.core;let core=false;
+ for(let c=0;c<GX*GY&&!core;c++)if(reach[c]&&(gx(c%GX)-cx0)**2+(gy((c-c%GX)/GX)-cy0)**2<45*45)core=true;
+ const inWall=ps.some(([k,px,py,w,h,a])=>k===1&&!a&&cx0>px-20&&cx0<px+w+20&&cy0>py-20&&cy0<py+h+20);
+ return{reach,sealed,core:core&&!inWall,n:ps.length,open:d.doors.some(e=>!e.g)}};
+// What's wrong with a design, worst first; empty when it can be saved (apart from its name).
+const problems=s=>[...(!s.open?["Leave at least one open doorway: recon drones can't break glass."]:[]),
+ ...(s.sealed.length?["That would seal off part of the building: every room needs a way in. Leave a gap of at least 40."]:[]),
+ ...(!s.core?["No drone could reach the heat core there."]:[]),
+ ...(s.n>EDMAX?[`A building has room for ${EDMAX} pieces (shell included), so the defender keeps room for traps.`]:[])];
+// Try an edit: kept if the building stays fully reachable, refused (and shown in carmine) if not.
+const edTry=(next,msg)=>{const s=survey(next),err=problems(s);if(err.length){note(err[0]+" Not changed.");ed.bad={d:next,s,until:performance.now()+1600};edAnim();return false}
+ ed.hist.push(JSON.stringify(ed.d));if(ed.hist.length>60)ed.hist.shift();ed.d=next;ed.s=s;ed.dirty=1;note(msg);return true};
+const edAnim=()=>{const f=()=>{if(!ed)return;draw();if(ed.bad&&performance.now()<ed.bad.until)requestAnimationFrame(f);else if(ed.bad){ed.bad=null;draw()}};requestAnimationFrame(f)};
+const clone=d=>JSON.parse(JSON.stringify(d));
+// Shapes from a drag. A wall lies along the drag's longer direction, 20 thick; everything snaps to 10.
+const wallFrom=(g,a)=>{const dx=g.x1-g.x0,dy=g.y1-g.y0;
+ if(Math.abs(dx)>=Math.abs(dy)){const x=clamp(snap(Math.min(g.x0,g.x1)),20,980),x2=clamp(snap(Math.max(g.x0,g.x1)),20,980);return x2-x>=40?{x,y:clamp(snap(g.y0)-10,20,SHELL-20),w:x2-x,h:20,a}:null}
+ const y=clamp(snap(Math.min(g.y0,g.y1)),20,SHELL),y2=clamp(snap(Math.max(g.y0,g.y1)),20,SHELL);return y2-y>=40?{x:clamp(snap(g.x0)-10,20,960),y,w:20,h:y2-y,a}:null};
+const boxFrom=g=>{const x=clamp(snap(Math.min(g.x0,g.x1)),20,980),y=clamp(snap(Math.min(g.y0,g.y1)),20,SHELL),x2=clamp(snap(Math.max(g.x0,g.x1)),20,980),y2=clamp(snap(Math.max(g.y0,g.y1)),20,SHELL);
+ return x2-x>=40&&y2-y>=40?{x,y,w:x2-x,h:y2-y,a:0,f:1}:null};
+const doorFrom=(g,glass)=>{let x=snap(Math.min(g.x0,g.x1)),w=snap(Math.max(g.x0,g.x1))-x;if(w<40){w=100;x=snap(g.x0-50)}w=Math.min(w,300);x=clamp(x,20,980-w);return{x,w,g:glass}};
+const doorClash=(d,e,skip)=>d.doors.some((o,i)=>i!==skip&&e.x<o.x+o.w+20&&o.x<e.x+e.w+20);
+const TOOLS={select:["Select","Tap a piece to select it and drag it to move it. Drag it onto the street, or press Delete, to remove it. The heat core can be dragged with any tool."],
+ wall:["Wall","Drag to draw a wall, 20 thick, along the drag's longer direction. Leave gaps of at least 40 for doorways: a wall that would close off any part of the building is refused."],
+ drywall:["Drywall","A wall a breacher can break (strength 22). Drones can't pass it until it's broken, but it never seals a room off."],
+ fixture:["Fixture","Drag a box: a counter, a bed, a pillar. Solid, like a wall; drones have to go round it."],
+ door:["Entrance","Drag along the street-side wall to open a doorway there, or tap it for one 100 wide. Every building needs at least one open doorway."],
+ glass:["Window","Like an entrance, but glass: a breacher breaks it (strength 14); recon drones can't get through."],
+ room:["Room name","Type a name, then tap the blueprint where it goes. The attacker sees it once a drone has been near."]};
+const edHit=(x,y)=>{const d=ed.d;if(near(d.core,[x,y],reachOf()))return{core:1};
+ for(let i=d.rooms.length-1;i>=0;i--){const[n,rx,ry]=d.rooms[i];if(Math.abs(x-rx)<Math.max(40,n.length*9)&&Math.abs(y-ry)<20)return{room:i}}
+ for(let i=d.walls.length-1;i>=0;i--)if(inBox(d.walls[i],x,y,12))return{wall:i};
+ for(let i=d.doors.length-1;i>=0;i--){const e=d.doors[i];if(x>=e.x-10&&x<=e.x+e.w+10&&Math.abs(y-SHELL-10)<40)return{door:i}}
+ return null};
+const edGrab=([x,y])=>{const h=edHit(x,y);if(h&&(ed.tool==="select"||h.core))return{...h,move:1,x0:x,y0:y,x1:x,y1:y,moved:0};
+ return{draw:ed.tool,x0:x,y0:y,x1:x,y1:y}};
+// The design after the drag so far, or null when the drag doesn't make anything yet.
+const edNext=g=>{const d=clone(ed.d),dx=g.x1-g.x0,dy=g.y1-g.y0;
+ if(g.move){if(g.core){d.core=[Math.round(clamp(g.x1,40,960)),Math.round(clamp(g.y1,40,SHELL-40))];return d}
+  if(g.room!==undefined){const r=d.rooms[g.room];r[1]=Math.round(clamp(r[1]+dx,40,960));r[2]=Math.round(clamp(r[2]+dy,30,SHELL-20));return d}
+  if(g.wall!==undefined){const w=d.walls[g.wall],o=ed.d.walls[g.wall];w.x=clamp(o.x+snap(dx),20,980-o.w);w.y=clamp(o.y+snap(dy),20,SHELL-o.h);return d}
+  if(g.door!==undefined){const e=d.doors[g.door],o=ed.d.doors[g.door];e.x=clamp(o.x+snap(dx),20,980-o.w);return doorClash(d,e,g.door)?null:d}}
+ if(g.draw==="wall"||g.draw==="drywall"){const w=wallFrom(g,g.draw==="drywall"?22:0);if(!w)return null;d.walls.push(w);return d}
+ if(g.draw==="fixture"){const b=boxFrom(g);if(!b)return null;d.walls.push(b);return d}
+ if((g.draw==="door"||g.draw==="glass")&&g.y0>SHELL-60){const e=doorFrom(g,g.draw==="glass"?1:0);if(doorClash(d,e,-1))return null;d.doors.push(e);return d}
+ return null};
+const edMove=(x,y)=>{const g=edDrag;g.x1=x;g.y1=y;if(g.move&&!g.moved&&Math.hypot(x-g.x0,y-g.y0)<10)return;if(g.move)g.moved=1;
+ g.next=edNext(g);g.s=g.next&&survey(g.next);g.err=g.s?problems(g.s):[];draw()};
+const edRemove=(h,msg)=>{const d=clone(ed.d);if(h.wall!==undefined)d.walls.splice(h.wall,1);else if(h.door!==undefined)d.doors.splice(h.door,1);else if(h.room!==undefined)d.rooms.splice(h.room,1);else return;
+ if(edTry(d,msg||"Removed."))ed.sel=null};
+const edDrop=g=>{const what=g.wall!==undefined?(ed.d.walls[g.wall].f?"Fixture":ed.d.walls[g.wall].a?"Drywall":"Wall"):g.door!==undefined?(ed.d.doors[g.door].g?"Window":"Entrance"):g.room!==undefined?"Room name":"Heat core";
+ if(g.move&&!g.moved){ed.sel=g.core?null:g;if(!g.core)note(`${what} selected. Drag it to move it; Delete or drag it onto the street to remove it.`)}
+ else if(g.move&&!g.core&&g.y1>SHELL+50&&g.door===undefined)edRemove(g,`${what} removed.`);
+ else if(g.move){if(!g.next)note(g.door!==undefined?"Entrances need at least 20 of wall between them.":"Not moved.");else if(edTry(g.next,`${what} moved.`)&&!g.core)ed.sel={...g}}
+ else if(g.draw==="room"){const n=(ed.roomName||"").trim();if(!n)note("Type the room's name first, then tap where it goes.");else if(g.y0>=SHELL)note("Room names go inside the building.");
+  else{const d=clone(ed.d);d.rooms.push([n.slice(0,20),Math.round(g.x0),Math.round(g.y0)]);edTry(d,`“${n}” placed.`);ed.roomName="";ed.sel=null}}
+ else if(!g.next){const t=g.draw;note(t==="door"||t==="glass"?(g.y0>SHELL-60?"Entrances need at least 20 of wall between them.":"Entrances go in the street-side wall: drag along the bottom wall."):t==="fixture"?"Drag a bigger box: at least 40 × 40.":t==="select"?"":"Drag further: a wall must be at least 40 long.");ed.sel=null}
+ else{const t=g.draw,n=TOOLS[t][0];if(edTry(g.next,`${n} added.`))ed.sel=t==="door"||t==="glass"?{door:g.next.doors.length-1}:{wall:g.next.walls.length-1}}
+ ui();draw()};
+const edSel=()=>{const s=ed.sel,d=ed.d;if(!s)return null;if(s.wall!==undefined)return d.walls[s.wall]&&{k:"wall",o:d.walls[s.wall]};if(s.door!==undefined)return d.doors[s.door]&&{k:"door",o:d.doors[s.door]};if(s.room!==undefined)return d.rooms[s.room]&&{k:"room",o:d.rooms[s.room]};return null};
+// The editor's own view: the original blueprint, the floor drones can reach tinted orange, sealed pockets in carmine.
+const drawEditor=()=>{C.drawImage(sheet,0,0);C.fillStyle=P.street;C.globalAlpha=.75;C.fillRect(0,SHELL+20,1000,80);C.globalAlpha=1;
+ const g=edDrag&&edDrag.next?edDrag:null,bad=ed.bad,d=bad?bad.d:g?g.next:ed.d,s=bad?bad.s:g?g.s:ed.s,wrong=bad||(g&&g.err.length);
+ C.fillStyle=P.sun;C.globalAlpha=.09;for(let c=0;c<GX*GY;c++)if(s.reach[c]){const y=gy((c-c%GX)/GX);if(y<SHELL)C.fillRect(gx(c%GX)-5,y-5,10,10)}
+ C.fillStyle=P.red;C.globalAlpha=.32;for(const c of s.sealed)C.fillRect(gx(c%GX)-5,gy((c-c%GX)/GX)-5,10,10);C.globalAlpha=1;
+ C.font="700 22px Archivo,sans-serif";C.fillStyle=P.ref;C.textAlign="center";C.textBaseline="middle";C.fillText("STREET",500,SHELL+50);
+ const{pieces:ps}=compile(d);
+ for(const[k,x,y,w,h,a]of ps.slice(1)){if(k!==1)continue;if(a){hatch(x,y,w,h,a===14?P.soft:P.line,a===14?8:10,a!==14);C.strokeStyle=P.line;C.lineWidth=3;C.strokeRect(x,y,w,h)}else{C.fillStyle=P.line;C.fillRect(x,y,w,h)}}
+ for(const w of d.walls)if(w.f){C.fillStyle=P.soft;C.fillRect(w.x,w.y,w.w,w.h);if(w.w>=80&&w.h>=40)text("fixture",w.x+w.w/2,w.y+w.h/2,P.paper,16,1)}
+ for(const e of d.doors)if(!e.g){C.save();C.strokeStyle=P.line;C.lineWidth=3;C.setLineDash([10,8]);C.strokeRect(e.x,SHELL,e.w,20);C.restore();text("entrance",e.x+e.w/2,SHELL-22,P.line,15,1)}
+ else text("window",e.x+e.w/2,SHELL-22,P.soft,15,1);
+ for(const[n,x,y]of d.rooms)text(n,x,y,P.ref,20);
+ const[cx0,cy0]=d.core;C.strokeStyle=P.red;C.lineWidth=3;[44,70,96].forEach((r,j)=>{C.globalAlpha=1-j*.25;C.beginPath();C.arc(cx0,cy0,r,0,7);C.stroke()});C.globalAlpha=1;C.fillStyle=P.red;C.beginPath();C.arc(cx0,cy0,20,0,7);C.fill();
+ text("heat core starts here",cx0,cy0+(cy0<130?72:-66),P.line,18);
+ // The piece being drawn or moved, and the selection.
+ const ring=(r,c)=>{C.save();C.strokeStyle=c;C.lineWidth=4;C.setLineDash([6,6]);C.strokeRect(r.x-8,r.y-8,r.w+16,r.h+16);C.restore()};
+ const box=h=>!h?null:h.wall!==undefined?d.walls[h.wall]:h.door!==undefined&&d.doors[h.door]?{x:d.doors[h.door].x,y:SHELL,w:d.doors[h.door].w,h:20}:h.room!==undefined&&d.rooms[h.room]?{x:d.rooms[h.room][1]-60,y:d.rooms[h.room][2]-16,w:120,h:32}:null;
+ if(g&&g.draw){const t=g.draw,r=t==="door"||t==="glass"?{x:d.doors[d.doors.length-1].x,y:SHELL,w:d.doors[d.doors.length-1].w,h:20}:d.walls[d.walls.length-1];ring(r,wrong?P.red:P.sun);
+  text(`${Math.max(r.w,r.h)}${t==="fixture"?" × "+Math.min(r.w,r.h):""}`,r.x+r.w/2,r.y-24,wrong?P.red:P.line,16,1)}
+ else if(edDrag&&edDrag.draw&&!edDrag.next&&edDrag.draw!=="room"&&edDrag.draw!=="select"){C.save();C.strokeStyle=P.soft;C.lineWidth=3;C.setLineDash([4,6]);C.beginPath();C.moveTo(edDrag.x0,edDrag.y0);C.lineTo(edDrag.x1,edDrag.y1);C.stroke();C.restore()}
+ const sb=box(g&&g.move?g:ed.sel);if(sb)ring(sb,wrong?P.red:P.sun);
+ if(wrong){const m=bad?problems(bad.s)[0]:g.err[0];C.save();C.font="700 22px Archivo,sans-serif";const w=Math.min(960,C.measureText(m).width+30);C.fillStyle=P.paper;C.globalAlpha=.92;C.fillRect(500-w/2,SHELL-86,w,40);C.restore();text(m.split(":")[0],500,SHELL-66,P.red,18)}};
+const okLine=(good,t,id="")=>`<li ${id?`id="${id}"`:""}><span class="${good?"ok":"no"}">${good?"✓":"✗"}</span><span>${t}</span></li>`;
+const uiEditor=()=>{const d=ed.d,s=ed.s,err=problems(s),sel=edSel();
+ for(const id of["fast","mode","reset"])$(id).style.display="none";$("level").disabled=true;$("design").hidden=true;
+ $("budget").textContent=`Level editor · ${s.n} of ${EDMAX} pieces`;$("add").style.display="";$("stats").style.display="none";$("stats").innerHTML="";
+ $("add").innerHTML=Object.entries(TOOLS).map(([k,[n]])=>`<button data-edtool="${k}" aria-pressed="${ed.tool===k}">${n}</button>`).join("");
+ $("mineh").textContent=customs.length?"Your buildings":"";
+ $("mine").innerHTML=customs.length?customs.map((c,i)=>`<button class="chip" data-edopen="${i}" aria-pressed="${ed.i===i}">${c.name.replace(/</g,"&lt;")}</button>`).join("")+`<button class="chip" data-edopen="-1" aria-pressed="${ed.i<0}">+ New building</button>`:"";
+ const label=sel?sel.k==="wall"?(sel.o.f?"Fixture":sel.o.a?"Drywall":"Wall"):sel.k==="door"?(sel.o.g?"Window":"Entrance"):`Room name “${sel.o[0]}”`:"";
+
+ $("edit").innerHTML=`<p>${TOOLS[ed.tool][1]}</p>`
+  +(ed.tool==="room"?`<div class="newroom"><input id="edroom" maxlength="20" placeholder="Room name, then tap the blueprint" aria-label="Room name" value="${(ed.roomName||"").replace(/"/g,"&quot;")}"></div>`:"")
+  +(sel?`<div class="row"><b style="align-self:center">${label}</b><button id="edrm">Remove</button>${sel.k==="wall"&&!sel.o.f?`<button id="edflip">${sel.o.a?"Make it solid":"Make it drywall"}</button>`:""}${sel.k==="door"?`<button id="edflip">${sel.o.g?"Make it a doorway":"Make it glass"}</button>`:""}</div>`:"")
+  +`<div class="newroom"><input id="edname" maxlength="24" placeholder="Building name" aria-label="Building name" value="${d.name.replace(/"/g,"&quot;")}"></div>`
+  +`<ul class="checks">${okLine(s.open,"At least one open doorway from the street")+okLine(!s.sealed.length,"Every part of the building can be reached")+okLine(s.core,"The heat core can be reached")+okLine(s.n<=EDMAX,`${s.n} of ${EDMAX} pieces, leaving the defender room for ${32-s.n} trap pieces`)+okLine(!!d.name.trim(),"Named","ednamed")}</ul>`
+  +`<div class="row"><button id="edundo" ${ed.hist.length?"":"disabled"}>Undo</button><button id="edquit">${ed.dirty?"Discard and leave":"Leave editor"}</button>${ed.i>=0?`<button id="eddel">${ed.delArmed?"Press again to delete":"Delete building"}</button>`:""}<button id="edexp">Export</button><button id="edimp">Import</button></div>`
+  +(ed.io?`<textarea id="edio" rows="5" aria-label="Building as text" placeholder="Paste a building here, then press Import">${ed.io==="out"?JSON.stringify(d).replace(/</g,"&lt;"):""}</textarea>`:"");
+ $("go").textContent=ed.i>=0?"Save changes":"Save building";$("go").disabled=!!err.length||!d.name.trim();
+ $("out").innerHTML=`<h2>Designing a building</h2><p>Both players see the outer walls and entrances; everything you draw inside is what the attacker's drones have to map. The floor drones can reach is tinted orange. Walls that would close off a room, or the core, are refused as you draw them, so every room needs a doorway at least 40 wide. Drywall and windows can be broken by a breacher, so they never count as sealing. Buildings are saved in this browser and appear in the building list; play over the LAN uses the built-in ones.</p>`};
+const openEditor=i=>{const c=customs[i];ed={i:c?i:-1,d:c?clone(c.design):blankDesign(),tool:"wall",hist:[],sel:null,dirty:0};ed.s=survey(ed.d);edDrag=null;note(c?`Editing ${c.name}.`:"A new building: draw its walls, entrances and rooms.");ui();draw()};
+const closeEditor=()=>{ed=null;edDrag=null;for(const id of["fast","mode"])$(id).style.display="";$("design").hidden=NET;$("level").disabled=false;note("");recall();all()};
+const edSave=()=>{const d=ed.d;if(problems(ed.s).length||!d.name.trim())return;d.name=d.name.trim();const entry={name:d.name,...compile(d),rooms:d.rooms,design:d};let l;
+ if(ed.i>=0){customs[ed.i]=entry;l=BUILTIN+ed.i;S.m[l]=fresh()}else{customs.push(entry);l=BUILTIN+customs.length-1}
+ saveCustoms();registerCustoms();S.level=l;S.m[l]=fresh();S.sel=0;pick=pendingDoor=-1;$("level").value=l;const n=d.name;closeEditor();note(`${n} saved. It's in the building list; the defender sets it up first.`)};
+const edDelete=()=>{if(!ed.delArmed){ed.delArmed=1;ui();return}const i=ed.i,l=BUILTIN+i;customs.splice(i,1);S.m.splice(l,1);if(S.level===l)S.level=0;else if(S.level>l)S.level--;saveCustoms();registerCustoms();closeEditor();note("Building deleted.")};
+// Imported text is checked like any edit: it has to be a building every drone can get round.
+const edImport=()=>{let o;try{o=JSON.parse($("edio").value)}catch{note("That isn't a building: paste the text from Export.");return}
+ const num=v=>Number.isFinite(+v)?Math.round(+v):0;
+ try{const d={name:String(o.name||"").slice(0,24),core:[num(o.core[0]),num(o.core[1])],doors:o.doors.slice(0,8).map(e=>({x:num(e.x),w:clamp(num(e.w),40,300),g:e.g?1:0})),
+  walls:o.walls.slice(0,EDMAX).map(w=>({x:clamp(num(w.x),0,1000),y:clamp(num(w.y),0,SHELL),w:clamp(num(w.w),10,1000),h:clamp(num(w.h),10,SHELL),a:w.a?22:0,...(w.f?{f:1,a:0}:{})})),
+  rooms:(o.rooms||[]).slice(0,16).map(r=>[String(r[0]).slice(0,20),num(r[1]),num(r[2])])};
+  if(edTry(d,"Building imported. Save it to add it to the list.")){ed.io=null;ed.sel=null}}catch{note("That isn't a building: paste the text from Export.")}};
+const edClick=(b,d)=>{if(d.edtool){ed.tool=d.edtool;ed.sel=null;ui();draw();return true}
+ if(d.edopen!==undefined){if(ed.dirty&&!ed.leaveArmed){ed.leaveArmed=1;note("Unsaved changes: press again to drop them.");return true}openEditor(+d.edopen);return true}
+ const id=b.id;if(id==="go"){edSave();return true}
+ if(id==="edundo"){if(ed.hist.length){ed.d=JSON.parse(ed.hist.pop());ed.s=survey(ed.d);ed.sel=null;note("Undone.")}}
+ else if(id==="edquit")closeEditor();
+ else if(id==="eddel"){edDelete();return true}
+ else if(id==="edrm"&&ed.sel)edRemove(ed.sel);
+ else if(id==="edflip"&&ed.sel){const n=clone(ed.d),s=ed.sel;if(s.wall!==undefined){const w=n.walls[s.wall];w.a=w.a?0:22;edTry(n,w.a?"Now drywall: a breacher can break it.":"Now a solid wall.")}else if(s.door!==undefined){const e=n.doors[s.door];e.g=e.g?0:1;edTry(n,e.g?"Now a window.":"Now an open doorway.")}}
+ else if(id==="edexp")ed.io=ed.io==="out"?null:"out";
+ else if(id==="edimp"){if(ed.io==="in"&&$("edio").value.trim())edImport();else ed.io="in"}
+ else return false;
+ if(id!=="eddel")ed.delArmed=0;ui();draw();return true};
+document.addEventListener("input",e=>{if(!ed)return;if(e.target.id==="edname"){ed.d.name=e.target.value;ed.dirty=1;$("go").disabled=!!problems(ed.s).length||!ed.d.name.trim();const li=$("ednamed");if(li)li.outerHTML=okLine(!!ed.d.name.trim(),"Named","ednamed")}else if(e.target.id==="edroom")ed.roomName=e.target.value});
+document.addEventListener("keydown",e=>{if(!ed||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+ if((e.key==="Delete"||e.key==="Backspace")&&ed.sel){e.preventDefault();edRemove(ed.sel);ui();draw()}
+ else if(e.key==="z"&&(e.ctrlKey||e.metaKey)&&ed.hist.length){e.preventDefault();ed.d=JSON.parse(ed.hist.pop());ed.s=survey(ed.d);ed.sel=null;note("Undone.");ui();draw()}});
+$("design").addEventListener("click",()=>{if(run||NET)return;openEditor(S.level>=BUILTIN?S.level-BUILTIN:-1)});
+// --- The computer as defender ---
+// It builds defences the way a player has to: same budget, same keep-outs, the core still reachable. It makes many,
+// flies a set of likely attacks at each (the shortest routes in from every entrance, with different strike teams),
+// and keeps the one that holds best. Between rounds it tries changes against the routes the attacker actually used.
+// Everything runs from a seeded random generator, so a challenge is the same defence for everyone.
+const rng=seed=>{let s=(seed>>>0)||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296}};
+const hashStr=t=>{let h=2166136261;for(const c of t)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+const AX=97,AY=117,ax=i=>20+i*10,ay=j=>20+j*10;
+// The bare building as the computer sees it: how far each spot is from a wall, the doorways, the entrances.
+const aiSurvey=()=>{const solid=levelPieces.filter(p=>p.k===1&&p.up),cl=new Float32Array(AX*AY);
+ const dist=(x,y)=>{let m=Math.min(x,1000-x,y);for(const p of solid){const dx=Math.max(p.x-x,0,x-p.x-p.w),dy=Math.max(p.y-y,0,y-p.y-p.h);const d=Math.hypot(dx,dy);if(d<m)m=d}return m};
+ for(let j=0;j<AY;j++)for(let i=0;i<AX;i++)cl[j*AX+i]=dist(ax(i),ay(j));
+ // Doorways: from each end of an inside wall, look along it for the next wall; a gap of 40 to 240 is a doorway.
+ const inside=(x,y,skip)=>solid.some(p=>p!==skip&&x>=p.x&&x<=p.x+p.w&&y>=p.y&&y<=p.y+p.h),doors=[],seenD=new Set;
+ for(const p of solid){if(p.y>=streetY-40)continue;const hz=p.w>=p.h,c=hz?p.y+p.h/2:p.x+p.w/2;
+  for(const dir of[-1,1]){const e=hz?(dir<0?p.x:p.x+p.w):(dir<0?p.y:p.y+p.h);let g=0;for(let s=5;s<=245;s+=5){const x=hz?e+dir*s:c,y=hz?c:e+dir*s;if(inside(x,y,p)){g=s;break}}
+   if(g<40||g>240)continue;const a=dir<0?e-g:e,r=hz?{x:a,y:Math.round(c-12),w:g,h:24}:{x:Math.round(c-12),y:a,w:24,h:g},k=`${Math.round(r.x/10)},${Math.round(r.y/10)},${hz}`;
+   if(!seenD.has(k)){seenD.add(k);doors.push(r)}}}
+ const starts=(LEVEL_ENTRY[S.level]||[]).filter(([x0,x1])=>x1-x0>=40).map(([x0,x1])=>Math.round((x0+x1)/2));
+ return{cl,dist,doors,starts}};
+const cellOf=(x,y)=>clamp(Math.round((y-20)/10),0,AY-1)*AX+clamp(Math.round((x-20)/10),0,AX-1);
+// Shortest way in from the street at x to the core, keeping clear of walls; avoid: cells to stay off (for a second route).
+const aiPath=(sv,x,core,avoid)=>{for(const need of[24,17]){const from=cellOf(x,1180),goal=cellOf(core[0],core[1]),prev=new Int32Array(AX*AY).fill(-1);if(sv.cl[from]<need)continue;
+  const q=[from];prev[from]=from;let found=-1;
+  for(let h=0;h<q.length;h++){const c=q[h];const i=c%AX,j=(c-i)/AX;if(Math.hypot(ax(i)-core[0],ay(j)-core[1])<40){found=c;break}
+   for(const n of[i>0?c-1:-1,i<AX-1?c+1:-1,j>0?c-AX:-1,j<AY-1?c+AX:-1])if(n>=0&&prev[n]<0&&sv.cl[n]>=need&&!(avoid&&avoid.has(n))){prev[n]=c;q.push(n)}}
+  if(found<0)continue;const cells=[];for(let c=found;c!==from;c=prev[c])cells.push(c);cells.push(from);cells.reverse();
+  return cells.map(c=>[ax(c%AX),ay((c-c%AX)/AX)])}return null};
+// A path as a drone's route: head for the farthest point it can fly to in a straight line, clear of walls.
+const clearLine=(sv,a,b)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(L/8);for(let k=1;k<=n;k++){const t=k/n;if(sv.dist(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)<16)return false}return true};
+const aiRoute=(sv,pts,core)=>{const out=[];let i=0;const all=[...pts,core];while(i<all.length-1){let j=all.length-1;while(j>i+1&&!clearLine(sv,all[i],all[j]))j--;out.push(all[j]);i=j}
+ return out.slice(-MAXWP).map(([x,y])=>[Math.round(x),Math.round(y),0])};
+// Likely attacks on a core: one or two shortest routes from each entrance, flown by different strike teams.
+const TEAMS=[[[2,0]],[[3,0],[2,10]],[[4,0],[2,5]],[[5,0],[2,5]],[[0,0]],[[2,0],[2,10]]];
+const aiAttacks=(sv,core)=>{const routes=[];
+ for(const x of sv.starts){const p=aiPath(sv,x,core);if(!p)continue;routes.push({x,p});const avoid=new Set(p.slice(4,-4).map(([a,b])=>cellOf(a,b)));const q=aiPath(sv,x,core,avoid);if(q&&q.length<p.length*1.6)routes.push({x,p:q})}
+ const list=[];for(const r of routes){const route=aiRoute(sv,r.p,core);for(const t of TEAMS)list.push(t.map(([k,tt])=>({k,x:r.x,t:tt,r:0,route})))}
+ return{routes,list}};
+// How well a defence holds: each attack it stops scores 1; one that gets through scores a little for being slow.
+const aiScore=(d,attacks)=>{const m=M(),was=m.defence;m.defence=d;let s=0;
+ for(const a of attacks){const w=a.list?a.list:a,wt=a.wt||1;setup(1,w);let r;do r=E.step(1);while(!(r&1));s+=wt*(r&2?.4*E.tick(1)/MAX_T:1)}
+ m.defence=was;return s};
+const MAX_T=2700;
+// Is this defence one a player could commit? The same checks the defender's own placement makes.
+const aiLegal=d=>{const m=M(),was=m.defence;m.defence=d;refreshLevel();
+ const ok=canReach&&spent()<=defBudget()&&slotsLeft()>=0&&d.traps.every(t=>t.gone||(t.t==="sentry"?!nearEntrance(t.x,t.y):t.t==="floor"?!rectNearEntrance(t.x,t.y,t.w,t.h):t.px!=null))
+  &&!d.traps.some(t=>!t.gone&&t.t==="door"&&onFloor(plateBox(t)));
+ m.defence=was;refreshLevel();return ok};
+const pickOf=(r,a)=>a[Math.floor(r()*a.length)];
+// One trap somewhere along the likely routes, or null if it doesn't fit.
+const aiTrap=(r,sv,att,left)=>{const route=pickOf(r,att.routes);if(!route)return null;const p=route.p,at=f=>p[Math.min(p.length-1,Math.floor(p.length*f))];
+ const kinds=[...(left>=30?["sentry","sentry"]:[]),...(left>=25&&sv.doors.length?["door","door"]:[]),...(left>=12?["floor"]:[])];if(!kinds.length)return null;const k=pickOf(r,kinds);
+ if(k==="sentry"){const[x,y]=at(.3+r()*.65),a=r()*7,o=r()*70,sx=Math.round(x+Math.cos(a)*o),sy=Math.round(y+Math.sin(a)*o);
+  return sv.dist(sx,sy)>=22&&sy<streetY-30&&!nearEntrance(sx,sy)?{t:"sentry",x:sx,y:sy}:null}
+ if(k==="floor"){const[x,y]=at(.3+r()*.65);let w=snap(60+r()*150),h=snap(60+r()*150);const t={t:"floor",x:Math.round(x-w/2),y:Math.round(y-h/2),w,h};
+  return floorCost(w,h)<=left&&t.y+h<streetY-20&&!rectNearEntrance(t.x,t.y,w,h)?t:null}
+ // A door in a doorway the route goes through, its plate on the route a little before it.
+ const on=sv.doors.map(dr=>({dr,i:p.findIndex(([x,y])=>x>=dr.x-20&&x<=dr.x+dr.w+20&&y>=dr.y-20&&y<=dr.y+dr.h+20)})).filter(o=>o.i>2);if(!on.length)return null;
+ const{dr,i}=pickOf(r,on),back=Math.max(0,i-Math.round(8+r()*14)),[px,py]=p[back];if(sv.dist(px,py)<30||py>streetY-60)return null;
+ return{t:"door",x:dr.x,y:dr.y,w:dr.w,h:dr.h,px:Math.round(px),py:Math.round(py)}};
+// A whole defence: a core deep inside, then traps along the likely routes until the budget runs out.
+const aiBuild=(r,sv,cores)=>{const core=pickOf(r,cores),att=aiAttacks(sv,core),d={core,traps:[]};if(!att.routes.length)return null;
+ for(let n=0;n<14;n++){const left=defBudget()-d.traps.reduce((a,t)=>a+trapCost(t),0);if(left<12)break;const t=aiTrap(r,sv,att,left);if(!t)continue;
+  d.traps.push(t);if(!aiLegal(d))d.traps.pop()}
+ return{d,att}};
+// Where a core can go: open floor well inside, the farthest third from the street by walking distance.
+const aiCores=sv=>{const far=new Int32Array(AX*AY).fill(-1),q=[];for(let i=0;i<AX;i++){const c=(AY-1)*AX+i;if(sv.cl[c]>=24){far[c]=0;q.push(c)}}
+ for(let h=0;h<q.length;h++){const c=q[h],i=c%AX,j=(c-i)/AX;for(const n of[i>0?c-1:-1,i<AX-1?c+1:-1,j>0?c-AX:-1,j<AY-1?c+AX:-1])if(n>=0&&far[n]<0&&sv.cl[n]>=24){far[n]=far[c]+1;q.push(n)}}
+ const ok=[];for(let c=0;c<AX*AY;c++)if(far[c]>0&&sv.cl[c]>=34&&ay((c-c%AX)/AX)<streetY-80)ok.push([far[c],c]);ok.sort((a,b)=>b[0]-a[0]);
+ return ok.slice(0,Math.max(1,Math.ceil(ok.length/3))).filter((_,i)=>i%3===0).map(([,c])=>[ax(c%AX),ay((c-c%AX)/AX)])};
+// Proof a defence can be beaten: a cleverer attacker that knows it, routes round sentries, floors and plates where
+// it can, and brings EMP drones and decoys. A defence is only used if this finds a winning attack.
+const SOLVE_TEAMS=[[[2,0]],[[5,0],[2,5]],[[4,0],[2,5]],[[5,0],[4,3],[2,8]],[[3,0],[2,10]],[[0,0]]];
+const aiSolve=(sv,d)=>{const m=M(),was=m.defence;m.defence=d;const core=coreAt(),zone=(near)=>{const a=new Set;
+  for(const t of d.traps){if(t.gone)continue;const boxes=t.t==="sentry"?(near?[]:[{x:t.x-200,y:t.y-200,w:400,h:400,c:[t.x,t.y,200]}]):t.t==="floor"?[{x:t.x-20,y:t.y-20,w:t.w+40,h:t.h+40}]:t.px!=null?[{x:t.px-90,y:t.py-65,w:180,h:130}]:[];
+   for(const b of boxes)for(let j=0;j<AY;j++)for(let i=0;i<AX;i++){const x=ax(i),y=ay(j);if(x<b.x||x>b.x+b.w||y<b.y||y>b.y+b.h)continue;if(b.c&&Math.hypot(x-b.c[0],y-b.c[1])>b.c[2])continue;if(Math.hypot(x-core[0],y-core[1])>60)a.add(j*AX+i)}}return a};
+ let win=null;
+ for(const near of[false,true]){const avoid=zone(near);for(const x of sv.starts){const p=aiPath(sv,x,core,avoid);if(!p)continue;const route=aiRoute(sv,p,core);
+  for(const t of SOLVE_TEAMS){const list=t.map(([k,tt])=>({k,x,t:tt,r:0,route}));if(wins(list)){win=list;break}}if(win)break}if(win)break}
+ m.defence=was;return win};
+// The computer's defence for a new match: the best of several, each tested against every likely attack on its core.
+const AI_TRIES=28;
+const aiDefend=seed=>{const m=M(),r=rng(seed);m.defence={core:null,traps:[]};curDef=null;refreshLevel();const sv=aiSurvey(),cores=aiCores(sv);let best=null;
+ for(let n=0;n<AI_TRIES;n++){const c=aiBuild(r,sv,cores);if(!c)continue;const s=aiScore(c.d,c.att.list)/Math.max(1,c.att.list.length);if(best&&s<=best.s)continue;if(aiSolve(sv,c.d))best={s,d:c.d}}
+ m.defence=best?best.d:{core:null,traps:[]};refreshLevel()};
+// Between rounds: up to two changes (add, move or remove a trap), tested against the likely attacks plus the
+// attacker's own routes from every earlier round, which count three times.
+const aiRevise=seed=>{const m=M(),r=rng(seed),start=JSON.stringify(m.defence);m.roundStart??=JSON.parse(JSON.stringify(m.defence.traps));curDef=null;
+ const base=JSON.parse(start);m.defence={core:base.core,traps:[]};refreshLevel();const sv=aiSurvey();m.defence=base;refreshLevel();
+ const core=coreAt(),att=aiAttacks(sv,core),theirs=m.past.map(p=>({list:p.strike,wt:3})),tests=[...att.list,...theirs];
+ // The attacker's routes become likely routes too, so new traps can go where they actually went.
+ for(const p of m.past)for(const o of p.strike)if(o.route.length)att.routes.push({x:o.x,p:[[o.x,1180],...o.route.map(([x,y])=>[x,y])]});
+ let best={s:aiScore(base,tests),d:base};
+ for(let n=0;n<AI_TRIES;n++){const d=JSON.parse(start),live=d.traps.map((t,i)=>i).filter(i=>!d.traps[i].gone);
+  for(let c=0;c<2;c++){const left=defBudget()-d.traps.reduce((a,t)=>a+(t.gone?0:trapCost(t)),0),op=r();
+   if(op<.4&&live.length){const i=pickOf(r,live),t=d.traps[i];if(i<m.roundStart.length)t.gone=true;else d.traps.splice(i,1);live.splice(live.indexOf(i),1)}
+   else if(op<.7&&live.length){const i=pickOf(r,live),t=d.traps[i],nt=aiTrap(r,sv,att,999);if(nt&&nt.t===t.t&&(t.t!=="floor"||floorCost(nt.w,nt.h)-trapCost(t)<=left))Object.assign(t,nt)}
+   else{const nt=aiTrap(r,sv,att,left);if(nt)d.traps.push(nt)}}
+  m.defence=d;const fine=changes()<=CHANGES;m.defence=base;if(!fine||!aiLegal(d))continue;
+  const s=aiScore(d,tests);if(s>best.s&&aiSolve(sv,d))best={s,d}}
+ m.defence=best.d;refreshLevel()};
+// --- Single player: against the computer, or a challenge ---
+// m.vs: "ai" (the computer defends, a new defence each match) or "challenge" (the computer's defence from a fixed seed,
+// the same for everyone, with best scores kept). Without it, two players share the device.
+const VS={"":"Two players",ai:"Vs computer",challenge:"Challenge"};
+const newMatch=vs=>({...fresh(),...(vs?{vs,seed:vs==="challenge"?hashStr(LV[S.level]):(Date.now()*2654435761)>>>0}:{})});
+// The computer's turn: build the defence at the start, make its changes between rounds.
+// It takes a second or two, so the page says so first and the work starts on the next frame.
+let thinking=false;
+const aiTurn=()=>{const m=M();if(!m.vs||run||thinking||(m.phase!=="defend"&&m.phase!=="revise"))return false;thinking=true;
+ note(m.phase==="defend"?"The computer is building its defence…":"The computer is studying your attack and making its changes…");
+ setTimeout(()=>{thinking=false;if(M()!==m)return;
+  if(m.phase==="defend")aiDefend(m.seed);else{aiRevise((m.seed+m.round*7919)>>>0);delete m.roundStart}
+  m.phase="recon";note("");recall();all()},40);return true};
+// Challenge records, per building: fewest drones launched (then the earliest capture in game time), and best real time.
+const bests=()=>{try{return JSON.parse(localStorage.getItem("pul-best")||"{}")}catch{return{}}};
+const fmt=ms=>{const s=Math.round(ms/1000);return`${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`};
+const bestLine=b=>b?`Best: ${b.d?`${plural(b.d.drones,"drone")}, core at ${(b.d.ticks/60).toFixed(1)} s`:""}${b.r?` · fastest ${fmt(b.r)}`:""}`:"No best yet.";
+// Real time runs from the first thing done in the challenge to the capture; the attack counts at normal speed.
+const record=(m,ticks)=>{const drones=m.past.reduce((a,p)=>a+p.recon.length+p.strike.length,0),real=Date.now()-(m.t0||Date.now())+ticks/60*1000,all=bests(),key=LV[S.level],b=all[key]||{};
+ const nd=!b.d||drones<b.d.drones||(drones===b.d.drones&&ticks<b.d.ticks),nr=!b.r||real<b.r;
+ if(nd)b.d={drones,ticks};if(nr)b.r=real;all[key]=b;try{localStorage.setItem("pul-best",JSON.stringify(all))}catch{}
+ m.score={drones,ticks,real,rounds:m.round,nd,nr}};
+const clockTick=()=>{const m=S&&!ed&&M(),c=$("clock");if(!c)return;const on=m&&m.vs==="challenge"&&!NET;c.hidden=!on;if(!on)return;
+ c.textContent=m.score?`${fmt(m.score.real)}`:m.t0?fmt(Date.now()-m.t0):"0:00"};
+setInterval(clockTick,500);
 const boot=async h=>{try{const b=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0));E=(await WebAssembly.instantiate(b,{})).instance.exports}catch(x){$("out").textContent="The simulation could not start in this browser: "+x.message;return}
  let s=h;if(!ok(s))try{s=JSON.parse(localStorage.getItem("blind-launch-defend"))}catch{}
  // The first five buildings keep their places; saves from before the five new arenas just gain them.
  if(!NET&&Array.isArray(s?.m)&&s.m.length===5)s.m.push(...LV.slice(5).map(fresh));
  if(Array.isArray(s?.m))for(const m of s.m){m.round??=1;m.past??=[]}
  // Measure each building: how many pieces it uses and where its core starts.
- S={level:0,m:[]};LV.forEach((_,l)=>{S.level=l;E.load(0,l,0xffffffff);const ps=pieces(0);LEVEL_N[l]=Math.max(...ps.map(p=>p.i))+1;const c=ps.find(p=>p.k===6);LEVEL_CORE[l]=[c.x,c.y];
-  LEVEL_VALUE[l]=ps.reduce((a,p)=>a+(p.k===5?TRAPS.sentry.c:p.k===3?TRAPS.door.c:p.k===2?floorCost(p.w,p.h):0),0);
-  // The street-side wall is the public shell below the middle; its solid stretches leave the entrances between them.
-  const pub=E.known(0)>>>0,wall=ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600&&p.up&&!p.a).sort((a,b)=>a.x-b.x),ey=Math.max(...ps.filter(p=>pub>>>p.i&1&&p.k===1&&p.y>600).map(p=>p.y));
-  LEVEL_ENTRY[l]=[];let at=0;for(const p of wall){if(p.x>at+1)LEVEL_ENTRY[l].push([at,p.x,ey]);at=Math.max(at,p.x+p.w)}if(at<999)LEVEL_ENTRY[l].push([at,1000,ey])});
+ loadCustoms();LV=[...BUILTIN_LV,...customs.map(c=>c.name)];ROOMS=[...BUILTIN_ROOMS,...customs.map(c=>c.rooms||[])];
+ S={level:0,m:[]};LV.forEach((_,l)=>measure(l));
  try{mode=+(localStorage.getItem("pul-mode")||0)%3}catch{}$("mode").textContent=MODES[mode];
- S=ok(s)&&!NET?s:start();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
+ S=ok(s)&&!NET?s:start();registerCustoms();$("level").value=S.level;recall();all();if(NET)connect();document.fonts?.ready.then(()=>{if(!run)draw()})};
+if(new URLSearchParams(location.search).has("debug"))window.PUL={aiSolve,S:()=>S,aiSurvey,aiAttacks,aiScore,aiCores,refreshLevel,M,coreAt};
 window.claude?.hot?.snapshot?.(()=>S);
 if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data);
 }
