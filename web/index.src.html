@@ -150,6 +150,9 @@ const LEVEL_N=[],LEVEL_CORE=[];
 // inside before anything can fire on them. The building's own sentries are exempt.
 const LEVEL_ENTRY=[],ENTRY_GAP=240;
 const entryDist=(x,y,[x0,x1,ey])=>Math.hypot(Math.max(x0-x,0,x-x1),y-ey);
+// Plates and weak floors can't overlap: a plate on a floor could only be pressed by losing the drone on it.
+const overlap=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+const onFloor=r=>levelPieces.some(p=>p.k===2&&overlap(r,p)),onPlate=r=>levelPieces.some(p=>p.k===3&&overlap(r,p));
 const nearEntrance=(x,y)=>(LEVEL_ENTRY[S.level]||[]).some(g=>entryDist(x,y,g)<ENTRY_GAP);
 // The same keep-out for weak floors: no part of one may come within ENTRY_GAP of an entrance (no deadly doormats).
 const rectNearEntrance=(x,y,w,h)=>(LEVEL_ENTRY[S.level]||[]).some(([x0,x1,ey])=>Math.hypot(Math.max(x0-(x+w),0,x-x1),Math.max(ey-(y+h),0,y-ey))<ENTRY_GAP);
@@ -282,7 +285,9 @@ const recall=skipFinal=>{imp={};lastSeen={};if(remote()){netRecall();return}
  if(!snap){scouted=known;scoutedSeg=seg.slice()}curRound=m.round||1};
 
 // plan.end: how each forecast ends, so a flat battery can be marked where it happens.
-const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s)};
+const predict=()=>{plan=[];const l=mine();if(!l.length||M().phase==="done")return;setupKnown(1,l);plan=l.map(()=>[]);for(let i=0;i<2700;i++){const d=E.step(1);if(i%5===0||d&1)objs(1,l.length).forEach((q,j)=>{if(q.s)plan[j].push([q.x,q.y])});if(d&1)break}plan.end=objs(1,l.length).map(q=>q.s);
+ // Where the forecast presses a plate, and with how much weight.
+ const ps=pieces(1);plan.press=events(1).filter(e=>e.e===6).map(e=>{const q=ps.find(p=>p.i===e.p);return q&&{x:q.x+q.w/2,y:q.y+q.h/2,n:e.n}}).filter(Boolean)};
 
 // The sheet: ivory paper with a faint ruled grid and paper grain. Drawn once.
 const sheet=document.createElement("canvas");sheet.width=1000;sheet.height=1200;
@@ -385,7 +390,9 @@ const draw=()=>{
    else{C.fillStyle=P.night;C.fillRect(p.x,p.y,p.w,p.h);C.strokeStyle=L;C.lineWidth=3;C.strokeRect(p.x,p.y,p.w,p.h);text("hole",cx,cy,P.paper,26)}}
   // A plate is an official seal on its square; pressed, the seal is inked in.
   if(p.k===3){C.strokeStyle=L;C.lineWidth=2;C.setLineDash([6,5]);C.strokeRect(p.x+2,p.y+2,p.w-4,p.h-4);C.setLineDash([]);seal(cx,cy,Math.min(p.w,p.h)/2-4,L,!p.up);
-   text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,p.y+p.h+18,L,18)}}
+   text(p.up?tg(p)+"plate · needs "+p.a:"pressed",cx,p.y+p.h+18,L,18);
+   // Nothing weighs exactly 3, so spell out what does press it.
+   if(p.up)text("an anchor or breacher, or two light drones on it together",cx,p.y+p.h+40,L,14,1)}}
  const late=[];
  for(const whole of pc)for(const p of whole.k===1?parts(whole,mask(whole.i)).map(r=>({...whole,...r})):[whole]){const cx=p.x+p.w/2,cy=p.y+p.h/2,big=Math.max(p.w,p.h)>=90;
   if(p.k===1){
@@ -455,6 +462,7 @@ const draw=()=>{
   // Forecast: the yellow band is where each agent will actually go, so a blocked route shows where it stops.
   plan.forEach((p,i)=>{if(p.length<2)return;const sel=i===S.sel;C.save();C.lineJoin=C.lineCap="round";path(p);C.strokeStyle=P.sun;C.globalAlpha=sel?.55:.25;C.lineWidth=sel?20:10;C.stroke();C.restore();
    // How a forecast ends, if not at its last point: a flat battery, a fall through a weak floor, or a sentry.
+   if(i===0)for(const q of plan.press||[]){seal(q.x,q.y,30,P.sun,1);text(`pressed here (weight ${q.n})`,q.x,q.y-44,P.sun,18,1)}
    const why={6:"battery out",2:`falls through: weighs ${K[l[i].k].w}`,3:"drained by a sentry"}[plan.end&&plan.end[i]];if(why){const[x,y]=p[p.length-1];text(why,x,y-28,P.red,18)}
    if(sel){const[x,y]=p[p.length-1];C.strokeStyle=P.sun;C.lineWidth=3;C.beginPath();C.arc(x,y,12,0,7);C.stroke();C.beginPath();C.moveTo(x-20,y);C.lineTo(x+20,y);C.moveTo(x,y-20);C.lineTo(x,y+20);C.stroke()}});
   const o=debrief?null:l[S.sel];if(!debrief){l.forEach((q,i)=>i!==S.sel&&route(q,0));if(o)route(o,1)}
@@ -636,12 +644,16 @@ const dropEdit=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"H
  const m=M(),df=m.defence,x=d.x1??d.x0,y=d.y1??d.y0,short=Math.hypot(x-d.x0,y-d.y0)<15,left=defBudget()-spent();
  const placed=n=>{pick=df.traps.length-1;note(`${n} placed: ${defBudget()-spent()} left. Drag it to move it; tap its red × to remove it.`)};
  if(d.remove!==undefined)removeTrap(d.remove);
- else if(d.plate){const t=df.traps[pendingDoor];if(t){t.px=cx(d.x0);t.py=cy(Math.min(d.y0,streetY-50));note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}
+ else if(d.plate){const t=df.traps[pendingDoor],px=cx(d.x0),py=cy(Math.min(d.y0,streetY-50));
+  if(t&&onFloor({x:px-70,y:py-45,w:140,h:90}))note("A plate can't go on a weak floor: the drone pressing it would always fall. Tap somewhere else.");
+  else{if(t){t.px=px;t.py=py;note("Plate placed: a drone stepping on it slams the door shut.")}pendingDoor=-1}}
  else if(d.mv!==undefined){const t=df.traps[d.mv],n=TRAPS[t.t].n;
   if(!d.moved){pick=d.mv;note(`${n} selected. Drag it to move it; tap its red × to remove it.`)}
   // Dragged off the building onto the street: take it out.
   else if((d.y1??0)>=streetY){removeTrap(d.mv)}
   // A sentry dragged into an entrance's keep-out zone goes back where it was.
+  else if(d.part==="plate"&&onFloor(plateBox(t))){Object.assign(t,{px:d.o.px,py:d.o.py});pick=d.mv;note("A plate can't go on a weak floor. It's back where it was.")}
+  else if(t.t==="floor"&&onPlate(t)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note("A weak floor can't go under a plate. It's back where it was.")}
   else if(t.t==="floor"&&d.part!=="plate"&&rectNearEntrance(t.x,t.y,t.w,t.h)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note(`Too close to an entrance: a weak floor must be at least ${ENTRY_GAP} from every way in. It's back where it was.`)}
   else if(t.t==="sentry"&&nearEntrance(t.x,t.y)){Object.assign(t,{x:d.o.x,y:d.o.y});pick=d.mv;note(`Too close to an entrance: a sentry must be at least ${ENTRY_GAP} from every way in. It's back where it was.`)}
   else{pick=d.mv;note(d.part==="plate"?"Plate moved.":`${n} moved.`)}}
@@ -654,7 +666,7 @@ const dropEdit=d=>{if(d.core){refreshLevel();note(canReach?"Heat core moved.":"H
    else if(tool==="sentry"&&short){df.traps.push({t:"sentry",x:cx(d.x0),y:cy(d.y0)});placed("Sentry")}
    else if(tool==="sentry")note("Tap to place a sentry.");
    else if(tool==="floor"&&!short){const r={x:cx(Math.min(d.x0,x)),y:cy(Math.min(d.y0,y)),w:Math.round(Math.abs(x-d.x0)),h:Math.round(Math.abs(y-d.y0))};
-    if(r.w<40||r.h<40)note("Drag a bigger area for the weak floor.");else if(rectNearEntrance(r.x,r.y,r.w,r.h))note(`Too close to an entrance: a weak floor must be at least ${ENTRY_GAP} from every way in.`);else if(floorCost(r.w,r.h)>left)note(`That weak floor would cost ${floorCost(r.w,r.h)}, but only ${left} is left. Draw a smaller one.`);else{df.traps.push({t:"floor",...r});placed(`Weak floor (${floorCost(r.w,r.h)})`)}}
+    if(r.w<40||r.h<40)note("Drag a bigger area for the weak floor.");else if(onPlate(r))note("A weak floor can't go under a plate: the drone pressing it would always fall.");else if(rectNearEntrance(r.x,r.y,r.w,r.h))note(`Too close to an entrance: a weak floor must be at least ${ENTRY_GAP} from every way in.`);else if(floorCost(r.w,r.h)>left)note(`That weak floor would cost ${floorCost(r.w,r.h)}, but only ${left} is left. Draw a smaller one.`);else{df.traps.push({t:"floor",...r});placed(`Weak floor (${floorCost(r.w,r.h)})`)}}
    else if(short)note(tool==="floor"?"Drag to draw the weak floor.":"Drag across a doorway to place the door.");
    // A door lies along the drag's longer direction, 24 thick, so it can close a doorway.
    else if(tool==="door"&&!short){const L=Math.min(240,Math.round(Math.max(Math.abs(x-d.x0),Math.abs(y-d.y0))));if(L>=40){

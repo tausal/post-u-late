@@ -438,6 +438,12 @@ fn check_defence(level: usize, d: &Defence) -> Result<(), String> {
     let inside = |p: &Piece| p.x >= 0 && p.y >= 0 && p.x + p.w <= 1000 && p.y + p.h <= 1200 && p.w <= 1000 && p.h <= 1200;
     if !pieces.iter().all(|(_, p)| inside(p)) { return Err("A trap is outside the building.".into()); }
     if d.traps.iter().any(|t| t.t == "door" && (t.px.is_none() || t.w.max(t.h) > 240)) { return Err("Every door trap needs its plate.".into()); }
+    // Plates and weak floors can't overlap (the building's own included): a plate on a floor could only be pressed
+    // by losing the drone on it.
+    let mut all: Vec<Piece> = levels::LEVELS[level].to_vec();
+    for (i, p) in &pieces { if *i < all.len() { all[*i] = *p; } else { all.push(*p); } }
+    let hit = |a: &Piece, b: &Piece| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    if all.iter().any(|p| p.kind == PieceKind::Plate && all.iter().any(|f| f.kind == PieceKind::Floor && hit(p, f))) { return Err("A plate can't sit on a weak floor.".into()); }
     if d.traps.iter().any(|t| !t.gone && t.t == "floor" && rect_near_entrance(level, t.x, t.y, t.w, t.h)) { return Err(format!("A weak floor is too close to an entrance (it must be at least {ENTRY_GAP} away).")); }
     if d.traps.iter().any(|t| !t.gone && t.t == "sentry" && near_entrance(level, t.x, t.y)) { return Err(format!("A sentry is too close to an entrance (it must be at least {ENTRY_GAP} away).")); }
     Ok(())
