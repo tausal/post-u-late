@@ -22,6 +22,10 @@ Drones walk routes the player draws, point by point, with waits and a rule for w
 - `cli/`: headless matches. `cargo run --release -p cli 12000` measures how often random launches win.
 - `web/index.src.html`: the page. `./build.sh` builds the workspace and the WASM, then writes `web/index.html`.
 
+## Single player
+
+The menu next to the building list picks the opponent. **Two players** share the device as before. **Vs computer**: you attack and the computer defends with the same budget and rules. It builds many defences, flies likely attacks at each (the shortest routes in from every entrance, with different strike teams) and keeps the one that holds best. Between rounds it makes up to 2 changes, tested against the routes you actually used. A defence is only used if a cleverer attacker that knows it (routing round sentries, floors and plates, bringing EMP drones and decoys) can still win, so every match is winnable. **Challenge**: the computer's defence from a fixed seed, the same for everyone, for speedruns. Two records are kept per building in this browser: fewest drones launched (ties go to the earlier capture in game time), and fastest real time, which runs from the first touch of the plan to the capture, with the attack counted at normal speed. The building's own hazards still count against the computer's budget, so it has nothing to add in the apartment. Single player works on one device; the LAN keeps two players. Open the page with `?debug` to get test hooks on `window.PUL`.
+
 ## Level editor
 
 "Level editor" (top right, single-device play only) designs a whole building: entrances and glass windows in the street-side wall, walls, drywall a breacher can break, fixtures (counters, beds, pillars), room names, and where the heat core starts. The top and side walls are generated. Every edit is checked with a drone-sized flood fill from the street, and an edit is refused if it would seal off any part of the building or the core. So a wall drawn from end to end can't be placed, and every room needs a doorway at least 40 wide. Drywall and windows count as open, since a breacher gets through. A building needs at least one open doorway (recon drones can't break glass) and has room for 24 pieces, shell included, so the defender always keeps room for traps. Buildings are saved in this browser and appear in the building list marked "(yours)"; Export and Import pass one around as text. LAN play offers only the built-in buildings for now.
@@ -47,7 +51,7 @@ The server prints its address (port 8787, or set `PORT`). Everyone who opens it 
 ## Not built yet
 
 - Rounds where both players commit in secret, then the simulation runs. Still to decide: what happens if nobody reaches the core, and what carries over between rounds.
-- Finding the server automatically on the LAN (for now, type the printed address or share an invite link), playing against the computer, React and TypeScript.
+- Finding the server automatically on the LAN (for now, type the printed address or share an invite link), React and TypeScript.
 - Collisions between objects.
 
 ## Possible expansion: first-person blind run
